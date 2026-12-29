@@ -6,12 +6,13 @@ export default defineConfig({
     entrypoint: "./cloudflare-preview.ts",
     compatibilityDate: "2026-12-29",
     assets: {
-      htmlHandling: "none",
+      htmlHandling: "auto-trailing-slash",
       notFoundHandling: "none",
-      runWorkerFirst: ["/*", "!/_next/static/*", "!/*/_next/static/*"],
+      runWorkerFirst: ["/*", "!/", "!/index.html", "!/__buildmap-static-home.css", "!/_next/static/*", "!/*/_next/static/*"],
     },
     env: {
       ASSETS: bindings.assets(),
     },
   }),
 });
+

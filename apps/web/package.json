@@ -15,7 +15,7 @@
     "test:phase53a": "node scripts/phase53a-github-triage-contract.mjs && node --experimental-strip-types scripts/phase53a-github-triage-guard-test.mjs",
     "eval:phase53a": "node --experimental-strip-types scripts/phase53a-github-triage-eval.mjs",
     "dev:vinext": "vite dev --port 3001",
-    "build:vinext": "vite build",
+    "build:vinext": "vite build && node scripts/prerender-cloudflare-home.mjs",
     "start:vinext": "vite preview",
     "deploy:vinext": "vinext-cloudflare deploy"
   },
@@ -48,3 +48,4 @@
   },
   "type": "module"
 }
+
