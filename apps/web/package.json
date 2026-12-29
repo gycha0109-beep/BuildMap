@@ -13,23 +13,38 @@
     "typecheck": "tsc --noEmit",
     "test:phase52": "node scripts/phase52-figma-contract.mjs",
     "test:phase53a": "node scripts/phase53a-github-triage-contract.mjs && node --experimental-strip-types scripts/phase53a-github-triage-guard-test.mjs",
-    "eval:phase53a": "node --experimental-strip-types scripts/phase53a-github-triage-eval.mjs"
+    "eval:phase53a": "node --experimental-strip-types scripts/phase53a-github-triage-eval.mjs",
+    "dev:vinext": "vite dev --port 3001",
+    "build:vinext": "vite build",
+    "start:vinext": "vite preview",
+    "deploy:vinext": "vinext-cloudflare deploy"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.4",
     "@supabase/supabase-js": "2.111.0",
+    "@vinext/cloudflare": "^1.5.1",
     "ai": "7.0.48",
     "next": "16.2.12",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-server-dom-webpack": "^19.3.1",
+    "vinext": "^1.4.9",
     "zod": "4.4.3"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "@vitejs/plugin-rsc": "^0.5.41",
+    "cf": "^1.4.0",
     "eslint": "^9.39.0",
     "eslint-config-next": "16.2.12",
-    "typescript": "^5.9.3"
-  }
+    "postcss": "^8.5.35",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6",
+    "vite-css-modules": "^1.16.1"
+  },
+  "type": "module"
 }
