@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const local = new URL(process.argv[2] ?? 'http://127.0.0.1:47569');
+assert.ok(['127.0.0.1','localhost'].includes(local.hostname), 'must capture local exact build');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const output = path.join(root, '.cloudflare/output/v1/workers/default/assets');
+const destination = path.join(output, '__buildmap-static/login.html');
+assert.ok(!fs.existsSync(destination), 'fresh exact build required before capture');
+const response = await fetch(new URL('/login',local), {headers:{Accept:'text/html'}, redirect:'manual'});
+assert.equal(response.status,200);
+assert.equal(response.headers.get('x-buildmap-preview'),'local-anonymous-auth-check');
+assert.equal(response.headers.get('x-buildmap-fast-path'), null, 'capture real renderer, not old cache');
+assert.equal(response.headers.has('set-cookie'), false);
+const html=await response.text();
+assert.match(html, /type="email"/);
+assert.match(html, /type="password"/);
+assert.match(html, /\$ACTION_/);
+assert.doesNotMatch(html, /127\.0\.0\.1|localhost|sb-[a-z]+-auth-token/i);
+fs.mkdirSync(path.dirname(destination), {recursive:true});
+fs.writeFileSync(destination, html);
+console.log(JSON.stringify({captured:'anonymous login only',bytes:Buffer.byteLength(html),exactBuild:true,containsCookies:false}));
