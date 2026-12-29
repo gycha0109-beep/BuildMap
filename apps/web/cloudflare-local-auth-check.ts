@@ -3,7 +3,7 @@ import { anonymousPublicFastPath } from "./lib/cloudflare/public-fast-path";
 
 // Local-only check of the real app router, auth middleware and Supabase client.
 // Do not use this entrypoint to serve a connected public Worker.
-export default {
+const localAuthCheckWorker = {
   async fetch(request: Request, env: unknown, context: unknown): Promise<Response> {
     const url = new URL(request.url);
     const readOnly = request.method === "GET" || request.method === "HEAD";
@@ -20,4 +20,6 @@ export default {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
 };
+
+export default localAuthCheckWorker;
 

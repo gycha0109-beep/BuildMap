@@ -2,7 +2,7 @@
 // If static routing fails, do not fall back to the expensive dynamic renderer.
 // Authentication, provider callbacks and database access remain disabled until
 // the separate production integration and free-tier CPU gates have passed.
-export default {
+const previewWorker = {
   async fetch(): Promise<Response> {
     return new Response("BuildMap Cloudflare migration preview: login, database, and external integrations are not connected. The existing Vercel production service remains active.", {
       status: 503,
@@ -15,3 +15,6 @@ export default {
     });
   },
 };
+
+export default previewWorker;
+
