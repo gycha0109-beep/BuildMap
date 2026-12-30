@@ -297,7 +297,7 @@ export async function generateAiDraftAction(
   const retryDraft = failedDrafts.data?.[0];
 
   if (retryDraft) {
-    const duplicateIds = (failedDrafts.data ?? []).slice(1).map((draft) => draft.id);
+    const duplicateIds = (failedDrafts.data ?? []).slice(1).map((draft: {id:string}) => draft.id);
     if (duplicateIds.length > 0) {
       const archived = await supabase
         .from("ai_structured_drafts")

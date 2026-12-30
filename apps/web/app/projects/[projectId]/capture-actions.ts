@@ -514,19 +514,19 @@ export async function assessExistingCaptureAction(
     redirect(reviewPath(projectId, "ai-draft-create"));
   }
 
-  const activeDraft = (existingDraft.data ?? []).find((draft) =>
+  const activeDraft = (existingDraft.data ?? []).find((draft: {id:string;status:string}) =>
     ["generating", "generated", "editing", "held"].includes(draft.status),
   );
   if (activeDraft) {
     redirect(reviewPath(projectId, "ai-draft-exists"));
   }
 
-  const failedDrafts = (existingDraft.data ?? []).filter((draft) => draft.status === "failed");
+  const failedDrafts = (existingDraft.data ?? []).filter((draft: {id:string;status:string}) => draft.status === "failed");
   let draftId: string;
 
   if (failedDrafts.length > 0) {
     const retryDraft = failedDrafts[0];
-    const duplicateIds = failedDrafts.slice(1).map((draft) => draft.id);
+    const duplicateIds = failedDrafts.slice(1).map((draft: {id:string}) => draft.id);
 
     if (duplicateIds.length > 0) {
       const archived = await supabase

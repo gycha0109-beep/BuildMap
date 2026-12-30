@@ -1,0 +1,1 @@
+{"imports":{"@supabase/ssr":"npm:@supabase/ssr@0.12.4","@supabase/supabase-js":"npm:@supabase/supabase-js@2.111.0","ai":"./runtime/fixture-ai.ts","zod":"npm:zod@4.4.3"},"compilerOptions":{"strict":true,"types":["npm:@types/node@22"]},"nodeModulesDir":"none","lock":false}

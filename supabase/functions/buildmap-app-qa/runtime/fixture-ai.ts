@@ -1,0 +1,5 @@
+// Synthetic fixture only, selected by a separate Deno import map. No network.
+type Schema<T>={safeParse:(value:unknown)=>{success:true;data:T}|{success:false}};
+let failNext=false;export function failNextModel(){failNext=true;}
+export const Output={object:<T>({schema}:{schema:Schema<T>})=>({schema})};
+export async function generateText<T>(input:{output:{schema:Schema<T>};prompt:string;[k:string]:unknown}):Promise<{output:T}>{if(failNext){failNext=false;throw Object.assign(new Error('synthetic rate limit'),{statusCode:429});}const draft={suggestedType:'decision_kept',suggestedTitle:'Fixture decision',structuredSummary:'Synthetic input retained for the fixture.',evidence:'Fixture evidence',decision:'Fixture decision',changeContent:'Fixture change',nextCheck:'Fixture next check'};const assessment={...draft,shouldPromote:true,classification:'decision_candidate',reason:'Synthetic fixture'};for(const value of [assessment,draft]){const parsed=input.output.schema.safeParse(value);if(parsed.success)return {output:parsed.data};}throw new Error('Unexpected fixture schema');}
