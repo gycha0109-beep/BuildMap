@@ -1,4 +1,5 @@
 "use server";
+import {writeRequestId} from "@/lib/buildmap/write-receipt";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -17,8 +18,9 @@ export async function submitExternalFeedbackAction(publicSlug: string, formData:
   const feedbackRequestId = String(formData.get("feedbackRequestId") ?? "").trim();
   const body = String(formData.get("body") ?? "").trim();
   const testerInterest = formData.get("testerInterest") === "on";
+  const requestId=writeRequestId(formData);
 
-  if (!feedbackRequestId || !body || body.length > 4000) {
+  if (!requestId || !feedbackRequestId || !body || body.length > 4000) {
     redirect(publicFeedbackPath(publicSlug, { error: "invalid-feedback" }));
   }
 
@@ -30,10 +32,8 @@ export async function submitExternalFeedbackAction(publicSlug: string, formData:
     redirect(`/login?next=${encodeURIComponent(returnPath)}`);
   }
 
-  let userProfileId: string;
   try {
-    const context = await ensureUserProfile(supabase, currentUser.data.user);
-    userProfileId = context.userProfileId;
+    await ensureUserProfile(supabase, currentUser.data.user);
   } catch {
     redirect(publicFeedbackPath(publicSlug, { error: "profile" }));
   }
@@ -81,19 +81,10 @@ export async function submitExternalFeedbackAction(publicSlug: string, formData:
     }
   }
 
-  const inserted = await supabase.from("feedbacks").insert({
-    feedback_request_id: request.data.id,
-    author_user_profile_id: userProfileId,
-    body,
-    feedback_type: null,
-    tester_interest: testerInterest,
-    review_status: "new",
-    visibility_status: "internal_review",
-    public_author_display_mode: "anonymous",
-  });
-
-  if (inserted.error) {
-    redirect(publicFeedbackPath(publicSlug, { error: "submit" }));
+  const inserted=await supabase.rpc("submit_public_feedback_once",{p_request_id:requestId,p_public_slug:publicSlug,p_feedback_request_id:request.data.id,p_body:body,p_tester_interest:testerInterest});
+  if(inserted.error||inserted.data?.ok!==true){
+    const message=inserted.error?.message;
+    redirect(publicFeedbackPath(publicSlug,{error:message==="feedback_rate_limited"?"feedback-rate-limit":message==="feedback_duplicate"?"feedback-duplicate":"submit"}));
   }
 
   revalidatePath(`/p/${publicSlug}/feedback`);

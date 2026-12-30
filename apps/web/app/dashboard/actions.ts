@@ -1,6 +1,6 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
+import {writeRequestId} from "@/lib/buildmap/write-receipt";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createRoughNoteAction } from "@/app/projects/[projectId]/actions";
@@ -40,24 +40,18 @@ export async function captureFromDashboardAction(formData: FormData) {
 export async function createProjectAction(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim();
+  const requestId=writeRequestId(formData);
 
-  if (!title || title.length > 120 || description.length > 280) {
+  if (!requestId || !title || title.length > 120 || description.length > 280) {
     redirect("/projects?error=invalid-project");
   }
 
-  const { supabase, context } = await authenticatedContext();
-  const projectId = randomUUID();
-
-  const inserted = await supabase.from("projects").insert({
-    id: projectId,
-    owner_builder_profile_id: context.builderProfileId,
-    title,
-    one_line_description: description || null,
-  });
-
-  if (inserted.error) {
+  const {supabase} = await authenticatedContext();
+  const inserted=await supabase.rpc("create_project_once",{p_request_id:requestId,p_title:title,p_description:description||null});
+  if(inserted.error||inserted.data?.ok!==true||typeof inserted.data.id!=="string"){
     redirect("/projects?error=project-create");
   }
+  const projectId=inserted.data.id as string;
 
   revalidatePath("/dashboard");
   revalidatePath("/projects");

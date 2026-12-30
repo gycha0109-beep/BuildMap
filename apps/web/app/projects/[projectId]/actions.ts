@@ -1,4 +1,5 @@
 "use server";
+import {writeRequestId} from "@/lib/buildmap/write-receipt";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -222,19 +223,15 @@ export async function createRoughNoteAction(
   formData: FormData,
 ) {
   const body = String(formData.get("body") ?? "").trim();
-  if (!body || body.length > 10000) {
+  const requestId=writeRequestId(formData);
+  if (!requestId||!body || body.length > 10000) {
     redirect(workspaceWritePath(projectId, "invalid-note"));
   }
 
-  const { supabase, context } = await ownedProjectContext(projectId);
-  const inserted = await supabase.from("rough_notes").insert({
-    project_id: projectId,
-    author_builder_profile_id: context.builderProfileId,
-    body,
-  });
-
-  if (inserted.error) {
-    redirect(workspaceWritePath(projectId, "note-create"));
+  const {supabase}=await ownedProjectContext(projectId);
+  const inserted=await supabase.rpc("create_rough_note_once",{p_request_id:requestId,p_project_id:projectId,p_body:body});
+  if(inserted.error||inserted.data?.ok!==true){
+    redirect(workspaceWritePath(projectId,"note-create"));
   }
 
   revalidateProjectSurfaces(projectId);
