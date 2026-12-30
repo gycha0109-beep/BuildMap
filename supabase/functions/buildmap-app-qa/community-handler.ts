@@ -11,7 +11,7 @@ const validId=(v:unknown,optional=false)=>v==null&&optional?null:typeof v==="str
 const str=(v:unknown,n:number,optional=false)=>v==null&&optional?null:typeof v==="string"&&v.trim().length<=n?v.trim():input();
 const bool=(v:unknown)=>typeof v==="boolean"?v:input();
 const choice=(v:unknown,a:string[])=>typeof v==="string"&&a.includes(v)?v:input();
-const date=(v:unknown)=>v==null||v===""?null:typeof v==="string"&&/^\d{4}-\d{2}-\d{2}(?:T[0-9:.]+(?:Z|[+-]\d{2}:\d{2}))?$/.test(v)&&Number.isFinite(Date.parse(v))?new Date(v).toISOString():input();
+const date=(v:unknown)=>v==null||v===""?null:typeof v==="string"&&/^\d{4}-\d{2}-\d{2}(?:T[0-9:.]+(?:Z|[+-]\d{2}:\d{2}))?$/.test(v)&&Number.isFinite(Date.parse(v))&&v.length<=64?(v.includes("T")?v:new Date(v).toISOString()):input();
 function requireKeys(p:Fields,allowed:string[]){if(Object.keys(p).some(k=>!allowed.includes(k)))input();}
 function pageArgs(q:URLSearchParams){
  const lim=q.get("limit"),value=lim===null?20:Number(lim);
