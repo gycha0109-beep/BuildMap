@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { createRoughNoteAction } from "@/app/projects/[projectId]/actions";
 import { captureAndAssessAction } from "@/app/projects/[projectId]/capture-actions";
 import { ensureBuilderContext } from "@/lib/buildmap/account";
 import { createClient } from "@/lib/supabase/server";
@@ -32,6 +33,7 @@ export async function captureFromDashboardAction(formData: FormData) {
     redirect("/dashboard?error=invalid-capture-project");
   }
 
+  if(process.env.BUILDMAP_APP_ORIGIN&&process.env.BUILDMAP_EDGE_APP_AI_ENABLED!=="1"){await createRoughNoteAction(projectId,formData);return;}
   await captureAndAssessAction(projectId, formData);
 }
 

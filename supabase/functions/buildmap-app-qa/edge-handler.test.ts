@@ -21,3 +21,7 @@ Deno.test('private QA mode admits only specifically scoped test action names and
  const call=(name:string)=>h(new Request(prefix+'/api/__migration-action/'+name,{method:'POST',headers,body:JSON.stringify({projectId:'11111111-1111-4111-8111-111111111111',fields:{title:'BuildMap Cloudflare QA 20261230 (synthetic)'}})}));
  assert.equal((await call('publishProjectAction')).status,503);assert.equal((await call('disconnectNotionReadConnectionAction')).status,503);assert.equal((await call('createProjectAction')).status,401);assert.equal((await call('saveProblemDefinitionAction')).status,401);
 });
+Deno.test('initial release rejects new AI jobs before database writes',async()=>{
+ const h=makeAppEdgeHandler({url,publicKey,origin,writeEnabled:true});const headers={Origin:origin,apikey:publicKey,'Content-Type':'application/json'};
+ for(const action of ['generateAiDraftAction','assessExistingCaptureAction','captureAndAssessAction']){const r=await h(new Request(prefix+'/api/__migration-action/'+action,{method:'POST',headers,body:JSON.stringify({projectId:'11111111-1111-4111-8111-111111111111',fields:{body:'fixture'}})}));assert.equal(r.status,503);assert.equal((await r.json()).error,'AI_NOT_AVAILABLE');}
+});

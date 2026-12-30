@@ -6,7 +6,8 @@ const common={"Content-Type":"application/json; charset=utf-8","Cache-Control":"
 const routePrefix="/api/__migration-action/";
 const providerActions=new Set(["beginFigmaReadConnectionAction","disconnectFigmaReadConnectionAction","captureFigmaObservationAction","beginGitHubReadConnectionAction","disconnectGitHubReadConnectionAction","captureGitHubObservationAction","beginNotionReadConnectionAction","disconnectNotionReadConnectionAction","captureNotionObservationAction"]);
 const providerStageActions=new Set(["beginFigmaReadConnectionAction","beginNotionReadConnectionAction","beginGitHubReadConnectionAction"]);
-const qaActions=new Set(["createProjectAction","saveProblemDefinitionAction","createHypothesisAction","updateHypothesisStatusAction","createRoughNoteAction","captureAndAssessAction","updateChangeCardDraftAction","approveChangeCardAction","finalizePendingDecisionAction","createFeedbackRequestAction","setFeedbackRequestStatusAction","setFeedbackReviewStatusAction","setFeedbackOutcomeStatusAction","setFeedbackVisibilityAction"]);
+const qaActions=new Set(["createProjectAction","createManualDecisionAction","saveProblemDefinitionAction","createHypothesisAction","updateHypothesisStatusAction","createRoughNoteAction","captureAndAssessAction","updateChangeCardDraftAction","approveChangeCardAction","finalizePendingDecisionAction","createFeedbackRequestAction","setFeedbackRequestStatusAction","setFeedbackReviewStatusAction","setFeedbackOutcomeStatusAction","setFeedbackVisibilityAction"]);
+const newAiActions=new Set(["generateAiDraftAction","assessExistingCaptureAction","captureAndAssessAction"]);
 const publicActions=new Set(["signInAction","signUpAction","signOutAction"]);
 const externalRedirects:Record<string,string[]>={beginFigmaReadConnectionAction:["https://www.figma.com"],beginNotionReadConnectionAction:["https://api.notion.com"],beginGitHubReadConnectionAction:["https://github.com"]};
 const json=(status:number,data:unknown,headers=new Headers(common))=>new Response(JSON.stringify(data),{status,headers});
@@ -22,6 +23,7 @@ export function makeActionHandler(env:RuntimeEnv){if(!configOk(env))throw new Er
  if(!env.fixtureLoopback&&!env.qaWriteTitle&&env.providerStageOnly&&!providerStageActions.has(name))return json(503,{error:"WRITE_CUTOVER_PENDING"});
  if(!env.fixtureLoopback&&!env.writeEnabled&&!env.qaWriteTitle&&!(env.providerStageOnly&&providerStageActions.has(name)))return json(503,{error:"WRITE_CUTOVER_PENDING"});
  if(!env.fixtureLoopback&&providerActions.has(name)&&!env.providerActionsEnabled)return json(503,{error:"PROVIDER_CUTOVER_PENDING"});
+ if(!env.fixtureLoopback&&!env.aiEnabled&&newAiActions.has(name))return json(503,{error:"AI_NOT_AVAILABLE"});
  const body=await boundedJson(request);if(!object(body)||!object(body.fields)||Object.keys(body.fields).length>80||Object.keys(body).some(k=>!['projectId','publicSlug','fields'].includes(k)))return json(400,{error:'INVALID_INPUT'});
  const fields=new FormData();for(const [key,value] of Object.entries(body.fields)){if(!/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(key)||typeof value!=='string'||value.length>25000)return json(400,{error:'INVALID_INPUT'});fields.set(key,value);}
  if(action.scope==='project'&&(typeof body.projectId!=='string'||!uuid.test(body.projectId)))return json(400,{error:'INVALID_PROJECT'});if(action.scope==='public'&&(typeof body.publicSlug!=='string'||!slug.test(body.publicSlug)))return json(400,{error:'INVALID_SLUG'});

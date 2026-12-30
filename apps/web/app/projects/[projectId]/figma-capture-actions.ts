@@ -357,6 +357,7 @@ export async function captureFigmaObservationAction(projectId: string, formData:
     redirect(integrationsPath(projectId, "figma-capture-source"));
   }
 
+  if(process.env.BUILDMAP_APP_ORIGIN&&process.env.BUILDMAP_EDGE_APP_AI_ENABLED!=="1"){revalidateCaptureSurfaces(projectId);redirect(reviewPath(projectId));}
   const draft = await supabase
     .from("ai_structured_drafts")
     .insert({
