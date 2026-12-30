@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { getFigmaOAuthConfig, type FigmaResourceType } from "@/lib/figma/oauth";
 
 const FIGMA_REQUEST_TIMEOUT_MS = 8_000;

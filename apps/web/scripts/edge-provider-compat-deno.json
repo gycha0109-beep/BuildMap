@@ -1,0 +1,1 @@
+{"imports":{"@/":"../","ai":"npm:ai@7.0.48","zod":"npm:zod@4.4.3","@supabase/supabase-js":"npm:@supabase/supabase-js@2.111.0"},"compilerOptions":{"strict":true,"types":["npm:@types/node@22"]},"nodeModulesDir":"none","lock":false}

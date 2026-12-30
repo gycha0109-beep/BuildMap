@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { getNotionOAuthConfig, NotionResourceType } from "@/lib/notion/oauth";
 
 export const NOTION_API_VERSION = "2026-03-11";
