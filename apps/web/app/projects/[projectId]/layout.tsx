@@ -117,7 +117,7 @@ export default async function ProjectWorkspaceLayout({
           ) : null}
         </header>
 
-        <ProjectTabs projectId={projectId} />
+        <ProjectTabs projectId={projectId} executionMapEnabled={process.env.BUILDMAP_EXECUTION_MAP_QA === "1"} />
         {activationAvailable && !hasDecision ? (
           <FirstDecisionActivation
             projectId={projectId}

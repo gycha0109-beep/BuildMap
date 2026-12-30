@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import {pathToFileURL} from "node:url";
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.join(process.env.PLAYWRIGHT_MODULE,"index.mjs")).href:"playwright");
+const base="http://127.0.0.1:55467";
+const id=process.env.EM_FIXTURE_PROJECT_ID;if(!/^[a-f0-9-]{36}$/.test(id??""))throw new Error("Supply synthetic local fixture project ID only");
+const browser=await chromium.launch({headless:true});
+try{
+ const ctx=await browser.newContext({viewport:{width:1280,height:900}}); await ctx.route("**/*",r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
+ const page=await ctx.newPage();const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ await page.goto(base+"/login"); await page.locator('[name=email]').fill("owner@fixture.invalid");await page.locator('[name=password]').fill("synthetic-password"); await page.locator('[data-intent=signin]').click();
+ await page.waitForURL(u=>!u.pathname.startsWith("/login"),{timeout:30000});
+ await page.goto(base+"/projects/"+id+"/execution");await page.getByRole("heading",{name:"Roadmap and verification"}).waitFor();
+ await page.getByLabel("Roadmap title").fill("Fixture roadmap "+Date.now());
+ await page.getByLabel("Title",{exact:true}).fill("Manual test");
+ await page.getByLabel("Completion criterion").fill("Owner checks work");
+ await page.getByRole("button",{name:"Add milestone"}).click();
+ await page.getByLabel("Title",{exact:true}).nth(1).fill("CI test");
+ await page.getByLabel("Weight").nth(1).fill("3");
+ await page.getByLabel("Completion criterion").nth(1).fill("Independent CI");
+ await page.locator("fieldset select").nth(1).selectOption("github");
+ await page.getByRole("button",{name:"Approve and save this revision"}).click();
+ await page.getByText("0 / 2 required criteria confirmed · 2 unknown",{exact:true}).waitFor();
+ await page.getByLabel("Reason / evidence").fill("Synthetic owner verified");
+ await page.getByRole("button",{name:"Record explicit result"}).click();
+ await page.getByRole("heading",{name:"25%",exact:true}).waitFor();
+ await page.getByRole("button",{name:"Acknowledge finding"}).click();
+ await page.getByText("· Seen",{exact:true}).waitFor();
+ assert.equal(await page.getByRole("heading",{name:"25%",exact:true}).count(),1);
+ const mobile=await browser.newContext({viewport:{width:390,height:844},storageState:await ctx.storageState()});await mobile.route("**/*",r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
+ const p=await mobile.newPage();p.on("pageerror",e=>errors.push(e.message));await p.goto(base+"/projects/"+id+"/execution");await p.getByRole("heading",{name:"25%",exact:true}).waitFor();
+ assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1),false);
+ assert.deepEqual(errors,[]);
+ console.log("PASS browser: actual Next.js + local PostgreSQL/PostgREST, signed-in owner revision creation, manual evidence weighted 25%, acknowledgment unchanged, mobile read/no overflow.");
+}finally{await browser.close();}

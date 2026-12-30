@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-export function ProjectTabs({ projectId }: { projectId: string }) {
+export function ProjectTabs({ projectId, executionMapEnabled = false }: { projectId: string; executionMapEnabled?: boolean }) {
   const pathname = usePathname();
   const root = `/projects/${projectId}`;
   const tabs = [
@@ -15,6 +15,7 @@ export function ProjectTabs({ projectId }: { projectId: string }) {
     { href: `${root}/feedback`, label: "Feedback", exact: true },
     { href: `${root}/feedback/outcomes`, label: "Outcomes", exact: false },
     { href: `${root}/integrations`, label: "Integrations", exact: false },
+    ...(executionMapEnabled ? [{ href: root + "/execution", label: "Execution Map", exact: false }] : []),
   ];
 
   return (

@@ -1210,3 +1210,14 @@ h3 {
     margin-bottom: 30px;
   }
 }
+/* Execution Map QA only: keep long criterion/roadmap text and form controls inside viewport. */
+.em-slice, .page-stack:has(> .em-slice), .em-slice .page-stack { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.em-slice { overflow-wrap: anywhere; }
+.em-slice fieldset, .em-slice .panel, .em-slice .row { min-width: 0; }
+.em-slice label { display: block; margin-bottom: 10px; }
+.em-slice input:not([type="checkbox"]), .em-slice select { display: block; max-width: 100%; width: 100%; min-width: 0; }
+.em-slice .button { max-width: 100%; white-space: normal; }
+@media (max-width: 900px) {
+  .app-shell:has(.em-slice) { grid-template-columns: minmax(0, 1fr); }
+  .app-shell:has(.em-slice) .sidebar { min-width: 0; }
+}
