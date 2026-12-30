@@ -72,7 +72,7 @@ Deno.test("Notion and GitHub staged authorization preserves old binding and read
   const notionAuth=new URL(createNotionAuthorization({projectId:project,linkId:notionLink,userId:user}));
   const notionCb="/api/integrations/notion/callback?code=fixture&state="+encodeURIComponent(notionAuth.searchParams.get("state")!);
   wrongWorkspace=true;
-  assert.match((await run(request(notionCb))).headers.get("Location")!,/notion-oauth-config-invalid/);assert.equal(notionRow,undefined);wrongWorkspace=false;
+  assert.match((await run(request(notionCb))).headers.get("Location")!,/notion-v2-stage-identity-continuity/);assert.equal(notionRow,undefined);wrongWorkspace=false;
   const staged=await run(request(notionCb));assert.match(staged.headers.get("Location")!,/notion-v2-staged/);
   const generationId=new URL(staged.headers.get("Location")!).searchParams.get("generationId")!;
   await activateExistingProviderV2(client(request(notionCb)),notionLink,"notion",generationId);assert.equal((notionRow as unknown as {status:string}).status,"active");

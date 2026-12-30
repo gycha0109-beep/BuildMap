@@ -16,8 +16,11 @@ export function providerV2Mode(env:NodeJS.ProcessEnv=process.env):ProviderV2Mode
  throw Error('invalid provider migration mode')
 }
 function serverKey(provider:Provider,kind:'ENCRYPTION_KEY'|'PROOF_KEY',env:NodeJS.ProcessEnv){
- if(typeof window!=='undefined')throw Error('server only')
+ // Supabase Edge runs Deno; some runtime releases expose a server-side Window alias.
+ if(typeof window!=='undefined'&&!(globalThis as {Deno?:{version?:unknown}}).Deno?.version)throw Error('server only')
  const name=provider.toUpperCase()+'_CREDENTIAL_'+kind+'_V2',raw=env[name]
+ // A stored 32-byte proof key may be encoded either canonically as base64 or as 64 lowercase hex digits. Both preserve exactly the same key bytes.
+ if(kind==='PROOF_KEY'&&raw&&/^[a-f0-9]{64}$/.test(raw))return Buffer.from(raw,'hex')
  if(!raw||!/^([A-Za-z0-9+/]{4}){10}[A-Za-z0-9+/]{3}=$/.test(raw))throw Error('missing or invalid v2 provider server key')
  const key=Buffer.from(raw,'base64')
  if(key.length!==32||key.toString('base64')!==raw)throw Error('invalid v2 provider server key')

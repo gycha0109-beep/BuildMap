@@ -115,11 +115,14 @@ export async function GET(request: NextRequest) {
   }
 
   let issuedAccessToken: string | null = null;
+  let diagnosticPhase="preflight";
   try {
     if(migrationMode==="staged")await preflightProviderV2(supabase,state.linkId,"notion");
+    diagnosticPhase="exchange";
     const tokenSet = await exchangeNotionAuthorizationCode(code);
     issuedAccessToken = tokenSet.accessToken;
 
+    diagnosticPhase="resource-read";
     const verified = await verifyNotionProjectResource(tokenSet.accessToken, resource.resourceId);
     if (!verified) {
       if (migrationMode === "legacy") await bestEffortRevoke(tokenSet.accessToken);
@@ -127,6 +130,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (migrationMode === "staged") {
+      diagnosticPhase="stage";
       const staged=await stageVerifiedProviderV2(supabase,state.linkId,{
         provider:"notion",providerSubject:tokenSet.botId,workspaceId:tokenSet.workspaceId,authorizerUserId:tokenSet.authorizerUserId,
         resourceId:verified.id,resourceType:verified.type,pointerUrl:link.data.url,
@@ -200,6 +204,7 @@ export async function GET(request: NextRequest) {
           : "notion-provider-unavailable";
       return appRedirect(request, `${integrationPath}?error=${codeName}`);
     }
+    if(migrationMode==="staged"){const safeReasons:Record<string,string>={"provider resource continuity mismatch":"resource-continuity","provider identity continuity mismatch":"identity-continuity","provider v2 operation rejected":"db-operation","missing or invalid v2 provider server key":"key-format","invalid v2 provider server key":"key-format","invalid provider v2 response":"db-response","provider staging failed":"stage-response","invalid provider token length":"token-format","server only":"server-runtime"};const reason=error instanceof Error?safeReasons[error.message]??"other":"other";console.warn("provider-cutover-diagnostic",{provider:"notion",phase:diagnosticPhase,reason,serverWindow:typeof window!=="undefined",denoRuntime:Boolean((globalThis as {Deno?:{version?:unknown}}).Deno?.version)});return appRedirect(request,`${integrationPath}?error=notion-v2-${diagnosticPhase}-${reason}`);}
     return appRedirect(request, `${integrationPath}?error=notion-oauth-config-invalid`);
   }
 }

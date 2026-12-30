@@ -99,9 +99,12 @@ export async function GET(request: NextRequest) {
     return appRedirect(request, `${integrationPath}?error=figma-read-link-invalid`);
   }
 
+  let diagnosticPhase="preflight";
   try {
     if(migrationMode==="staged")await preflightProviderV2(supabase,state.linkId,"figma");
+    diagnosticPhase="exchange";
     const tokenSet = await exchangeFigmaAuthorizationCode(code, session.codeVerifier);
+    diagnosticPhase="resource-read";
     const metadata = await verifyFigmaFileAccess(tokenSet.accessToken, resource.fileKey);
     const observation = await readBoundedFigmaContext({
       accessToken: tokenSet.accessToken,
@@ -113,6 +116,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (migrationMode === "staged") {
+      diagnosticPhase="stage";
       const staged=await stageVerifiedProviderV2(supabase,state.linkId,{
         provider:"figma",providerSubject:tokenSet.figmaUserId,workspaceId:null,authorizerUserId:null,
         resourceId:resource.fileKey,resourceType:observation.resourceType,pointerUrl:link.data.url,
@@ -171,6 +175,7 @@ export async function GET(request: NextRequest) {
               : "figma-provider-unavailable";
       return appRedirect(request, `${integrationPath}?error=${codeName}`);
     }
+    if(migrationMode==="staged"){const safeReasons:Record<string,string>={"provider resource continuity mismatch":"resource-continuity","provider identity continuity mismatch":"identity-continuity","provider v2 operation rejected":"db-operation","missing or invalid v2 provider server key":"key-format","invalid v2 provider server key":"key-format","invalid provider v2 response":"db-response","provider staging failed":"stage-response","invalid provider token length":"token-format","server only":"server-runtime"};const reason=error instanceof Error?safeReasons[error.message]??"other":"other";console.warn("provider-cutover-diagnostic",{provider:"figma",phase:diagnosticPhase,reason,serverWindow:typeof window!=="undefined",denoRuntime:Boolean((globalThis as {Deno?:{version?:unknown}}).Deno?.version)});return appRedirect(request,`${integrationPath}?error=figma-v2-${diagnosticPhase}-${reason}`);}
     return appRedirect(request, `${integrationPath}?error=figma-oauth-config-invalid`);
   }
 }

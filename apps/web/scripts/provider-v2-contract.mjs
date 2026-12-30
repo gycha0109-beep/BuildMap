@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import {stageVerifiedProviderV2,activateVerifiedProviderV2,loadActiveProviderV2,claimActiveProviderV2Refresh,completeActiveProviderV2Refresh,releaseActiveProviderV2Refresh,openProviderV2,providerV2Mode} from '../lib/provider-cutover/v2.ts'
 const link='00000000-0000-4000-8000-000000000041'
 const binding={binding_id:'00000000-0000-4000-8000-000000000051',project_link_id:link,builder_profile_id:'00000000-0000-4000-8000-000000000021',provider:'figma',legacy_subject:'fixture-user',legacy_account:'fixture-user',resource_id:'fixture-file',resource_type:'file',url:'https://figma.example/fixture-file',fingerprint:'a'.repeat(64),workspace_id:null,authorizer_user_id:null}
-const env={BUILDMAP_PROVIDER_V2_MODE:'staged',FIGMA_CREDENTIAL_ENCRYPTION_KEY_V2:Buffer.alloc(32,7).toString('base64'),FIGMA_CREDENTIAL_PROOF_KEY_V2:Buffer.alloc(32,8).toString('base64')}
-const active={...env,BUILDMAP_PROVIDER_V2_MODE:'active'}
+const env={BUILDMAP_PROVIDER_V2_MODE:'staged',FIGMA_CREDENTIAL_ENCRYPTION_KEY_V2:Buffer.alloc(32,7).toString('base64'),FIGMA_CREDENTIAL_PROOF_KEY_V2:Buffer.alloc(32,8).toString('hex')}
+const active={...env,BUILDMAP_PROVIDER_V2_MODE:'active',FIGMA_CREDENTIAL_PROOF_KEY_V2:Buffer.alloc(32,8).toString('base64')}
 const candidate={provider:'figma',providerSubject:'fixture-user',workspaceId:null,authorizerUserId:null,resourceId:'fixture-file',resourceType:'file',pointerUrl:binding.url,accessToken:'synthetic-access-only',refreshToken:'synthetic-refresh-only',accessTokenExpiresAt:new Date(Date.now()+3600000).toISOString()}
 let row,locked=false;const calls=[]
 const rpc={async rpc(name,args){
