@@ -1,7 +1,7 @@
-import { createServerClient, parseCookieHeader, serializeCookieHeader } from "@supabase/ssr";
+import type { createServerClient } from "@supabase/ssr";
 import { readMigrationData, readMigrationDataEmbedded, readMigrationDataJoined } from "./migration-read";
 
-type Env = { NEXT_PUBLIC_SUPABASE_URL: string; NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: string };
+export type Env = { NEXT_PUBLIC_SUPABASE_URL: string; NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: string };
 const common = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff", "X-BuildMap-Preview": "connected-readonly" };
 const htmlHeaders = { ...common, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" };
 function page(body: string, status = 200, headers = new Headers(htmlHeaders)) {
@@ -9,19 +9,6 @@ function page(body: string, status = 200, headers = new Headers(htmlHeaders)) {
 }
 function loginPage(failed = false) {
   return page(`<h1>기존 BuildMap 계정으로 로그인</h1><p>Cloudflare 이전 검수 전용입니다. 기존 프로젝트는 읽기만 하며 새 계정이나 게시물을 만들지 않습니다.</p>${failed ? '<p class="alert error">로그인하지 못했습니다. 기존 계정을 확인해 주세요.</p>' : ''}<form method="post" action="/__migration-login" class="stack"><label class="field"><span>이메일</span><input type="email" name="email" autocomplete="username" required></label><label class="field"><span>비밀번호</span><input type="password" name="password" autocomplete="current-password" required></label><button class="button" type="submit">기존 계정 로그인</button></form>`);
-}
-function client(request: Request, env: Env, headers: Headers) {
-  const cookies = new Map(parseCookieHeader(request.headers.get("cookie") ?? "").map(c=>[c.name,c.value]));
-  return createServerClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
-    cookieOptions: { path: "/", sameSite: "lax", secure: true, httpOnly: true },
-    cookies: {
-      getAll: () => Array.from(cookies, ([name,value])=>({name,value})),
-      setAll: (items, cacheHeaders) => {
-        for (const c of items) { cookies.set(c.name,c.value); headers.append("Set-Cookie", serializeCookieHeader(c.name,c.value,{...c.options,path:"/",secure:true,httpOnly:true,sameSite:"lax"})); }
-        for(const [name,value] of Object.entries(cacheHeaders ?? {})) headers.set(name,value);
-      },
-    },
-  });
 }
 function redirect(path: string, headers = new Headers(common)) { headers.set("Location",path); return new Response(null,{status:303,headers}); }
 async function readBody(request: Request) {
@@ -31,13 +18,13 @@ async function readBody(request: Request) {
   finally {reader.releaseLock();}
   const body=new Uint8Array(total);let at=0;for(const part of chunks){body.set(part,at);at+=part.length;}return new URLSearchParams(new TextDecoder().decode(body));
 }
-async function existingProfile(supabase: ReturnType<typeof client>, userId: string) {
+async function existingProfile(supabase: ReturnType<typeof createServerClient>, userId: string) {
   const profile=await supabase.from("user_profiles").select("id").eq("auth_user_id",userId).maybeSingle();
   if(profile.error||!profile.data)return null;
   const builder=await supabase.from("builder_profiles").select("id").eq("user_profile_id",profile.data.id).maybeSingle();
   return builder.error||!builder.data ? null : builder.data.id;
 }
-export function createConnectedPreview(legacy?: (request:Request, env:Env, context:unknown)=>Promise<Response>) { return {
+export function createConnectedPreview(client:(request:Request,env:Env,headers:Headers)=>ReturnType<typeof createServerClient>, legacy?: (request:Request, env:Env, context:unknown)=>Promise<Response>) { return {
   async fetch(request: Request, env: Env, context: unknown): Promise<Response> {
     const url=new URL(request.url), path=url.pathname;
     const get=request.method==="GET"||request.method==="HEAD";

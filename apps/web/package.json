@@ -20,6 +20,8 @@
     "deploy:vinext": "vinext-cloudflare deploy"
   },
   "dependencies": {
+    "@supabase/auth-js": "2.111.0",
+    "@supabase/postgrest-js": "2.111.0",
     "@supabase/ssr": "0.12.4",
     "@supabase/supabase-js": "2.111.0",
     "@vinext/cloudflare": "^1.5.1",
