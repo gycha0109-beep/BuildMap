@@ -1,6 +1,7 @@
 "use server";
 import {redirect} from "next/navigation";
 import {createClient} from "@/lib/supabase/server";
+import {ensureBuilderContext,ensureUserProfile} from "@/lib/buildmap/account";
 const login=(message:string)=>"/login?message="+encodeURIComponent(message);
 export async function requestPasswordRecoveryAction(formData:FormData){
  const email=String(formData.get("email")??"").trim();
@@ -8,7 +9,7 @@ export async function requestPasswordRecoveryAction(formData:FormData){
  const origin=process.env.BUILDMAP_APP_ORIGIN?.trim();
  if(origin!=="https://buildmap-connected-preview.gycha0109.workers.dev")redirect("/login?error=recovery-unavailable");
  const sb=await createClient();
- const result=await sb.auth.resetPasswordForEmail(email,{redirectTo:origin+"/auth/confirm?recovery=1"});
+ const result=await sb.auth.resetPasswordForEmail(email,{redirectTo:origin+"/auth/confirm"});
  // Do not disclose account existence; SMTP rate/unavailability separately communicated.
  if((result.error?.code==="over_email_send_rate_limit"||result.error?.status===429))redirect("/login?error=email-rate-limit");
  redirect(login("recovery-requested"));
@@ -36,8 +37,9 @@ export async function verifyAuthEmailOtpAction(formData:FormData){
  const sb=await createClient(),result=await sb.auth.verifyOtp({email,token,type:purpose==="recovery"?"recovery":"signup"});
  if(result.error||!result.data.user||!result.data.session)redirect("/login?error=otp-invalid&message="+message);
  if(purpose==="recovery")redirect(login("password-recovery"));
- // Dashboard bootstraps the new authenticated Builder in the usual owner-scoped flow.
- redirect("/dashboard");
+ const metadata=result.data.user.user_metadata;const next=metadata?.buildmap_signup_intent==="scout"&&typeof metadata.buildmap_return_path==="string"&&metadata.buildmap_return_path.startsWith("/p/")&&!metadata.buildmap_return_path.startsWith("//")?metadata.buildmap_return_path:null;
+ try{if(next)await ensureUserProfile(sb,result.data.user);else await ensureBuilderContext(sb,result.data.user)}catch{await sb.auth.signOut();redirect("/login?error=profile-bootstrap")}
+ redirect(next??"/dashboard");
 }
 export async function resendSignupOtpAction(formData:FormData){
  const email=String(formData.get("email")??"").trim();

@@ -6,7 +6,7 @@ const config=JSON.parse(fs.readFileSync(path.join(source,'wrangler.json'),'utf8'
 assert.equal(config.name,'buildmap-connected-preview');assert.equal(config.vars.BUILDMAP_APP_ORIGIN,'https://buildmap-connected-preview.gycha0109.workers.dev');
 fs.mkdirSync(assets,{recursive:true});for(const name of ['index.html','fast.html','__buildmap-static-home.css','__buildmap-fast.css','_headers'])fs.copyFileSync(path.join(source,'assets',name),path.join(assets,name));
 let js=fs.readFileSync('scripts/fast-shell-expanded/app.js','utf8');
-const old='function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));}';assert.ok(js.includes(old));
+const old='function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));}';if(!release)assert.ok(js.includes(old));
 if(!release)js=js.replace(old,'function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));if(!busy){const notice=document.createElement("div");notice.textContent="운영 전 검수판: 기존 데이터는 그대로 유지되며 AI 자동 분류는 비활성 상태입니다.";notice.setAttribute("role","status");notice.className="alert";root.prepend(notice);}}');
 // Initial release is manual-first. Existing already-created AI drafts remain reviewable, no new AI request is exposed.
 js=js.replace('formAction("captureAndAssessAction",r,','formAction("createRoughNoteAction",r,').replaceAll('"정리하기"','"기록 저장"');
@@ -24,9 +24,10 @@ for(const [before,after] of [
  ['preview + AI triage are ephemeral','read-only preview'],
  ['AI 분류를 사용할 수 없습니다. 관찰은 직접 확인할 수 있습니다.','관찰 내용을 확인하고 필요한 근거를 직접 기록하세요.']
 ])js=js.replaceAll(before,after);
+for(const page of ["privacy.html","terms.html"])fs.copyFileSync(path.resolve("scripts/fast-shell-expanded",page),path.join(assets,page));
 const homePath=path.join(assets,'index.html');
 const home=fs.readFileSync(homePath,'utf8').replace('AI Review','Review').replace('프로젝트에서 있었던 일을 편하게 남기면 BuildMap이 의미 있는 판단 후보만 골라 구조화하고, Builder가 공식 Decision으로 확정합니다.','프로젝트에서 있었던 일을 편하게 남기고, 중요한 판단을 직접 정리해 공식 Decision으로 확정합니다.');
-fs.writeFileSync(homePath,home);
+fs.writeFileSync(homePath,home.replace("</div></section></main>","<p><a href=\"/privacy.html\">개인정보 처리 안내</a> · <a href=\"/terms.html\">서비스 이용 안내</a></p></div></section></main>"));
 if(release){
  const fastPath=path.join(assets,'fast.html');
  fs.writeFileSync(fastPath,fs.readFileSync(fastPath,'utf8').replace('BuildMap · 독립 검수','BuildMap').replace('빠른 읽기 화면에는 JavaScript가 필요합니다.','BuildMap을 사용하려면 JavaScript가 필요합니다.'));

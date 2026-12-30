@@ -8,7 +8,7 @@ type Row=Record<string,any>;
 function jar(){let cookie='';return {get value(){return cookie;},set(r:Response){const parts=r.headers.getSetCookie();if(!parts.length)return;const values=new Map(cookie.split(';').map(x=>x.trim()).filter(x=>x.includes('=')).map(x=>[x.slice(0,x.indexOf('=')),x.slice(x.indexOf('=')+1)]));for(const p of parts){const [n,...v]=p.split(';')[0].split('=');if(/;\s*Max-Age=0(?:;|$)/i.test(p))values.delete(n);else values.set(n,v.join('='));}cookie=Array.from(values,([n,v])=>`${n}=${v}`).join('; ');}};}
 Deno.test('original actions and all migrated reads use real isolated PostgreSQL + PostgREST, no external network',async()=>{
  const abort=new AbortController();const server=Deno.serve({hostname:'127.0.0.1',port:55465,signal:abort.signal,onListen:()=>{}},bridge);
- try{const env={url:api,publicKey,origin,fixtureLoopback:true},action=makeActionHandler(env),read=makeReadHandler(env),a=jar(),b=jar(),guest=jar();assert.equal(actionNames.length,51);
+ try{const env={url:api,publicKey,origin,fixtureLoopback:true},action=makeActionHandler(env),read=makeReadHandler(env),a=jar(),b=jar(),guest=jar();assert.equal(actionNames.length,64);
  const doAction=async(name:string,cookie:ReturnType<typeof jar>,fields:Row={},extra:Row={})=>{const r=await action(new Request(`${origin}/api/__migration-action/${name}`,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie.value},body:JSON.stringify({fields,...extra})}));cookie.set(r);return {status:r.status,data:await r.json()};};
  const doRead=async(route:string,cookie:ReturnType<typeof jar>)=>{const r=await read(new Request(`${origin}/api/__migration-read/${route}`,{headers:{Cookie:cookie.value}}));cookie.set(r);return {status:r.status,data:await r.json()};};
  const ok=(r:{status:number;data:Row})=>{assert.equal(r.status,200,JSON.stringify(r));assert.ok(!String(r.data.redirect??'').includes('?error='),JSON.stringify(r));return r.data;};
@@ -43,6 +43,33 @@ Deno.test('original actions and all migrated reads use real isolated PostgreSQL 
  ok(await doAction('addNotionResourceAction',b,{resourceUrl:'https://www.notion.so/11111111111141118111111111111111',label:'Fixture notion',visibility:'internal'},p2));let integrated=ok(await doRead(`integrations/${otherProject}`,b));const nid=integrated.notionLinks[0].id;ok(await doAction('setNotionResourceVisibilityAction',b,{linkId:nid,visibility:'public'},p2));ok(await doAction('removeNotionResourceAction',b,{linkId:nid},p2));
  ok(await doAction('addFigmaResourceAction',b,{resourceUrl:'https://www.figma.com/design/AbCdEf1234567890/Fixture',label:'Fixture figma',visibility:'internal'},p2));integrated=ok(await doRead(`integrations/${otherProject}`,b));const fid2=integrated.figmaLinks[0].id;ok(await doAction('setFigmaResourceVisibilityAction',b,{linkId:fid2,visibility:'public'},p2));ok(await doAction('removeFigmaResourceAction',b,{linkId:fid2},p2));
  for(const providerAction of ['beginFigmaReadConnectionAction','disconnectFigmaReadConnectionAction','captureFigmaObservationAction','beginGitHubReadConnectionAction','disconnectGitHubReadConnectionAction','captureGitHubObservationAction','beginNotionReadConnectionAction','disconnectNotionReadConnectionAction','captureNotionObservationAction']){const blocked=await doAction(providerAction,b,{},p2);assert.match(blocked.data.redirect,/error=/);}
+ // Personal project management and versioned Decision revisions are owner-bound.
+ ok(await doAction('updateProjectDetailsAction',a,{title:'Fixture project renamed',description:'Updated description',lifecycleStatus:'building'},p));
+ assert.equal(ok(await doRead(`project/${pid}`,a)).project.title,'Fixture project renamed');
+ ok(await doAction('createRoughNoteAction',a,{body:'Editable personal note',requestId:crypto.randomUUID()},p));
+ let personal=ok(await doRead(`workspace/${pid}`,a)).captures.find((c:Row)=>c.body==='Editable personal note');assert.ok(personal.editable);
+ ok(await doAction('updatePersonalNoteAction',a,{noteId:personal.id,body:'Edited personal note'},p));
+ assert.ok(ok(await doRead(`workspace/${pid}`,a)).captures.some((c:Row)=>c.id===personal.id&&c.body==='Edited personal note'));
+ ok(await doAction('archivePersonalNoteAction',a,{noteId:personal.id,confirm:'archive'},p));
+ assert.ok(ok(await doRead(`workspace/${pid}`,a)).archivedCaptures.some((c:Row)=>c.id===personal.id));
+ ok(await doAction('restorePersonalNoteAction',a,{noteId:personal.id},p));
+ assert.ok(ok(await doRead(`workspace/${pid}`,a)).captures.some((c:Row)=>c.id===personal.id));
+ ok(await doAction('createDecisionRevisionAction',a,{changeCardId:cardId},p));
+ const revision=ok(await doRead(`review/${pid}`,a)).cards.find((c:Row)=>c.revision_of_change_card_id===cardId);assert.ok(revision);
+ ok(await doAction('updateChangeCardDraftAction',a,{changeCardId:revision.id,cardType:'decision_kept',title:'Revision title',structuredSummary:'New summary',evidence:'',decision:'',changeContent:'',nextCheck:'',importance:'normal'},p));
+ ok(await doAction('finalizePendingDecisionAction',a,{changeCardId:revision.id},p));
+ const revised=ok(await doRead(`decisions/${pid}`,a)).decisions;assert.ok(revised.some((c:Row)=>c.id===cardId&&c.structured_summary==='Fixture approved summary'));assert.ok(revised.some((c:Row)=>c.revision_of_change_card_id===cardId&&c.structured_summary==='New summary'));
+ ok(await doAction('createDecisionRevisionAction',a,{changeCardId:revision.id},p));
+ const pendingRevision=ok(await doRead(`review/${pid}`,a)).cards.find((c:Row)=>c.revision_of_change_card_id===revision.id);ok(await doAction('archiveDecisionDraftAction',a,{changeCardId:pendingRevision.id,confirm:'archive'},p));
+ const archiveProject=ok(await doAction('createProjectAction',a,{title:'Archive fixture',requestId:crypto.randomUUID()})).redirect.split('/')[2];
+ ok(await doAction('archiveProjectAction',a,{confirm:'archive'},{projectId:archiveProject}));
+ assert.ok(ok(await doRead('projects',a)).archivedProjects.some((x:Row)=>x.id===archiveProject));
+ assert.equal((await doRead(`project/${archiveProject}`,a)).status,404);
+ assert.ok(!ok(await doRead('projects',b)).archivedProjects.some((x:Row)=>x.id===archiveProject));
+ ok(await doAction('restoreArchivedProjectAction',a,{projectId:archiveProject}));
+ assert.ok(ok(await doRead('projects',a)).projects.some((x:Row)=>x.id===archiveProject));
+ ok(await doAction('submitAccountServiceRequestAction',a,{category:'help',body:'Synthetic service request '+crypto.randomUUID()}));
+ assert.ok(ok(await doRead('dashboard',a)).accountRequests.some((x:Row)=>x.category==='help'&&x.status==='received'));
  const simultaneous=await Promise.all([doAction('saveProblemDefinitionAction',a,{currentText:'Owner concurrent update'},p),doAction('saveProblemDefinitionAction',b,{currentText:'Other concurrent update'},{projectId:otherProject})]);simultaneous.forEach(ok);assert.equal(ok(await doRead(`workspace/${pid}`,a)).problem.current_text,'Owner concurrent update');assert.equal(ok(await doRead(`workspace/${otherProject}`,b)).problem.current_text,'Other concurrent update');
  // Manual recovery uses the saved original even when AI has failed; no model call here.
  ok(await doAction('createRoughNoteAction',a,{body:'Manual fallback original'},p));

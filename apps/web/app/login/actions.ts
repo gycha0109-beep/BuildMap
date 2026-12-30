@@ -52,7 +52,7 @@ export async function signInAction(formData: FormData) {
   const result = await supabase.auth.signInWithPassword({ email, password });
   if (result.error || !result.data.user) {
     if (result.error?.code === "email_not_confirmed") {
-      redirect(loginPath({ error: "email-not-confirmed", next }));
+      redirect(loginPath({ error: "email-not-confirmed", message:"check-email",next }));
     }
     redirect(loginPath({ error: "invalid-credentials", next }));
   }
@@ -76,13 +76,14 @@ export async function signUpAction(formData: FormData) {
   }
 
   const cutoverOrigin=process.env.BUILDMAP_APP_ORIGIN?.trim();
+  if(cutoverOrigin&&formData.get("acceptUseNotice")!=="on")redirect(loginPath({error:"notice-required",next}));
   const emailRedirectTo=cutoverOrigin==="https://buildmap-connected-preview.gycha0109.workers.dev"?`${cutoverOrigin}/auth/confirm`:undefined;
   const result = await supabase.auth.signUp({
     email,
     password,
     options: next||emailRedirectTo ? {
       ...(emailRedirectTo?{emailRedirectTo}:{}),
-      ...(next?{data:{buildmap_signup_intent:"scout",buildmap_return_path:next}}:{})
+      ...((next||cutoverOrigin)?{data:{...(next?{buildmap_signup_intent:"scout",buildmap_return_path:next}:{}),...(cutoverOrigin?{buildmap_use_notice_version:"2026-12-30"}:{})}}:{})
     }:undefined,
   });
   if (result.error) {

@@ -39,6 +39,8 @@ Deno.test("email OTP signup/recovery, resend limits and wrong codes use only aut
    if(body.token!=="123456")return Response.json({code:"otp_expired",msg:"expired"},{status:403});
    return Response.json({access_token:token,refresh_token:"fixture-refresh",expires_in:3600,token_type:"bearer",user});
   }
+  if(target.pathname==="/rest/v1/user_profiles")return Response.json({id:"33330000-0000-4000-8000-000000000021",auth_user_id:user.id,display_name:"Fixture"});
+  if(target.pathname==="/rest/v1/builder_profiles")return Response.json({id:"33330000-0000-4000-8000-000000000031",user_profile_id:"33330000-0000-4000-8000-000000000021",public_display_name:"Fixture"});
   if(target.pathname==="/auth/v1/resend")return Response.json({code:"over_email_send_rate_limit",msg:"rate limited"},{status:429});
   if(target.pathname==="/auth/v1/recover")return Response.json({});
   throw Error("unexpected fixture route "+target.pathname);
@@ -46,6 +48,7 @@ Deno.test("email OTP signup/recovery, resend limits and wrong codes use only aut
  const run=async(name:string,fields:Record<string,string>)=>{const r=await h(new Request(prefix+"/api/__migration-action/"+name,{method:"POST",headers,body:JSON.stringify({fields})}));assert.equal(r.status,200);return await r.json();};
  try{
   const email=user.email;
+  assert.match((await run("signUpAction",{email,password:"fixture-password"})).redirect,/notice-required/);assert.equal(calls.length,0);
   assert.match((await run("verifyAuthEmailOtpAction",{email,token:"12",purpose:"signup"})).redirect,/otp-invalid/);assert.equal(calls.length,0);
   assert.match((await run("verifyAuthEmailOtpAction",{email,token:"000000",purpose:"signup"})).redirect,/otp-invalid.*check-email/);
   assert.equal((await run("verifyAuthEmailOtpAction",{email,token:"123456",purpose:"signup"})).redirect,"/dashboard");
