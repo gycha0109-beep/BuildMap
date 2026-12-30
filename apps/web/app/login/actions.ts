@@ -86,7 +86,7 @@ export async function signUpAction(formData: FormData) {
     }:undefined,
   });
   if (result.error) {
-    if (result.error.code === "over_email_send_rate_limit") {
+    if (result.error.code === "over_email_send_rate_limit" || result.error.status === 429) {
       redirect(loginPath({ error: "email-rate-limit", next }));
     }
     redirect(loginPath({ error: "signup-failed", next }));

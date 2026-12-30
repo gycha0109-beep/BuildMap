@@ -4,14 +4,14 @@ create function public.list_my_archived_projects() returns table(id uuid,title t
 language sql stable security definer set search_path=pg_catalog,pg_temp as $$
  select p.id,p.title,p.one_line_description,p.archived_at from public.projects p
  join public.builder_profiles b on b.id=p.owner_builder_profile_id join public.user_profiles u on u.id=b.user_profile_id
- where u.auth_user_id=auth.uid() and p.archived_at is not null order by p.archived_at desc limit 100
+ where u.auth_user_id=auth.uid() and u.account_status='active' and p.archived_at is not null order by p.archived_at desc limit 100
 $$;
 create function public.set_my_project_archive(p_project_id uuid,p_archive boolean) returns boolean
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare p public.projects%rowtype;
 begin
  select x.* into p from public.projects x join public.builder_profiles b on b.id=x.owner_builder_profile_id join public.user_profiles u on u.id=b.user_profile_id
- where x.id=p_project_id and u.auth_user_id=auth.uid() for update of x;
+ where x.id=p_project_id and u.auth_user_id=auth.uid() and u.account_status='active' for update of x;
  if not found then return false;end if;
  if p_archive and p.archived_at is null then
   update public.projects set archived_at=now(),visibility_status='private' where id=p.id;
@@ -112,7 +112,7 @@ create function public.submit_my_account_service_request(p_category text,p_body 
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare actor uuid:=auth.uid();
 begin
- if actor is null or p_category not in ('help','account-deletion','privacy') or p_body is null or char_length(btrim(p_body)) not between 1 and 2000 then return false;end if;
+ if actor is null or not exists(select 1 from public.user_profiles u where u.auth_user_id=actor and u.account_status='active') or p_category not in ('help','account-deletion','privacy') or p_body is null or char_length(btrim(p_body)) not between 1 and 2000 then return false;end if;
  perform pg_advisory_xact_lock(hashtextextended('buildmap-account-request:'||actor::text,0));
  if exists(select 1 from public.account_service_requests where user_id=actor and category=p_category and status='received' and (p_category='account-deletion' or body=btrim(p_body))) then return true;end if;
  if (select count(*) from public.account_service_requests where user_id=actor and created_at>now()-interval '24 hours')>=5 then return false;end if;

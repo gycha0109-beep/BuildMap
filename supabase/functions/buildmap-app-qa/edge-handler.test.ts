@@ -25,3 +25,33 @@ Deno.test('initial release rejects new AI jobs before database writes',async()=>
  const h=makeAppEdgeHandler({url,publicKey,origin,writeEnabled:true});const headers={Origin:origin,apikey:publicKey,'Content-Type':'application/json'};
  for(const action of ['generateAiDraftAction','assessExistingCaptureAction','captureAndAssessAction']){const r=await h(new Request(prefix+'/api/__migration-action/'+action,{method:'POST',headers,body:JSON.stringify({projectId:'11111111-1111-4111-8111-111111111111',fields:{body:'fixture'}})}));assert.equal(r.status,503);assert.equal((await r.json()).error,'AI_NOT_AVAILABLE');}
 });
+Deno.test("email OTP signup/recovery, resend limits and wrong codes use only authenticated provider API",async()=>{
+ const previous=Deno.env.get("BUILDMAP_APP_ORIGIN"),old=globalThis.fetch;Deno.env.set("BUILDMAP_APP_ORIGIN","https://buildmap-connected-preview.gycha0109.workers.dev");
+ const h=makeAppEdgeHandler({url,publicKey,origin,writeEnabled:true});const headers={Origin:origin,apikey:publicKey,"Content-Type":"application/json"};
+ const calls:{path:string;body:Record<string,unknown>}[]=[];
+ const user={id:"33330000-0000-4000-8000-000000000011",aud:"authenticated",email:"otp-fixture@example.invalid",role:"authenticated",created_at:"2026-01-01T00:00:00Z",app_metadata:{},user_metadata:{}};
+ const b64=(s:string)=>btoa(s).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");
+ const token=b64('{"alg":"HS256","typ":"JWT"}')+"."+b64(JSON.stringify({sub:user.id,exp:Math.floor(Date.now()/1000)+3600,aud:"authenticated"}))+".fixture";
+ globalThis.fetch=async(input,init)=>{
+  const target=new URL(input instanceof Request?input.url:String(input));assert.equal(target.origin,url);
+  const raw=init?.body??(input instanceof Request?await input.text():"{}");const body=JSON.parse(String(raw||"{}"));calls.push({path:target.pathname,body});
+  if(target.pathname==="/auth/v1/verify"){
+   if(body.token!=="123456")return Response.json({code:"otp_expired",msg:"expired"},{status:403});
+   return Response.json({access_token:token,refresh_token:"fixture-refresh",expires_in:3600,token_type:"bearer",user});
+  }
+  if(target.pathname==="/auth/v1/resend")return Response.json({code:"over_email_send_rate_limit",msg:"rate limited"},{status:429});
+  if(target.pathname==="/auth/v1/recover")return Response.json({});
+  throw Error("unexpected fixture route "+target.pathname);
+ };
+ const run=async(name:string,fields:Record<string,string>)=>{const r=await h(new Request(prefix+"/api/__migration-action/"+name,{method:"POST",headers,body:JSON.stringify({fields})}));assert.equal(r.status,200);return await r.json();};
+ try{
+  const email=user.email;
+  assert.match((await run("verifyAuthEmailOtpAction",{email,token:"12",purpose:"signup"})).redirect,/otp-invalid/);assert.equal(calls.length,0);
+  assert.match((await run("verifyAuthEmailOtpAction",{email,token:"000000",purpose:"signup"})).redirect,/otp-invalid.*check-email/);
+  assert.equal((await run("verifyAuthEmailOtpAction",{email,token:"123456",purpose:"signup"})).redirect,"/dashboard");
+  assert.match((await run("verifyAuthEmailOtpAction",{email,token:"123456",purpose:"recovery"})).redirect,/password-recovery/);
+  assert.match((await run("resendSignupOtpAction",{email})).redirect,/email-rate-limit.*check-email/);
+  assert.match((await run("requestPasswordRecoveryAction",{email})).redirect,/recovery-requested/);
+  assert.equal(calls.filter(x=>x.path==="/auth/v1/verify").length,3);assert.ok(calls.some(x=>x.path==="/auth/v1/verify"&&x.body.type==="recovery"));
+ }finally{globalThis.fetch=old;if(previous===undefined)Deno.env.delete("BUILDMAP_APP_ORIGIN");else Deno.env.set("BUILDMAP_APP_ORIGIN",previous);}
+});

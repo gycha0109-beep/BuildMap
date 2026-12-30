@@ -10,7 +10,7 @@ export async function requestPasswordRecoveryAction(formData:FormData){
  const sb=await createClient();
  const result=await sb.auth.resetPasswordForEmail(email,{redirectTo:origin+"/auth/confirm?recovery=1"});
  // Do not disclose account existence; SMTP rate/unavailability separately communicated.
- if(result.error?.code==="over_email_send_rate_limit")redirect("/login?error=email-rate-limit");
+ if((result.error?.code==="over_email_send_rate_limit"||result.error?.status===429))redirect("/login?error=email-rate-limit");
  redirect(login("recovery-requested"));
 }
 export async function completePasswordRecoveryAction(formData:FormData){
@@ -43,6 +43,6 @@ export async function resendSignupOtpAction(formData:FormData){
  const email=String(formData.get("email")??"").trim();
  if(!email||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))redirect("/login?error=missing-fields&message=check-email");
  const sb=await createClient(),result=await sb.auth.resend({type:"signup",email});
- if(result.error?.code==="over_email_send_rate_limit")redirect("/login?error=email-rate-limit&message=check-email");
+ if((result.error?.code==="over_email_send_rate_limit"||result.error?.status===429))redirect("/login?error=email-rate-limit&message=check-email");
  redirect(login("check-email"));
 }
