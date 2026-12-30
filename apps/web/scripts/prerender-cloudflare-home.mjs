@@ -39,3 +39,13 @@ const headersPath = path.join(output, '_headers');
 const headers = fs.readFileSync(headersPath, 'utf8');
 fs.writeFileSync(headersPath, `${headers.trimEnd()}\n/\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-store\n  X-BuildMap-Preview: isolated-static-home\n/index.html\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-store\n/__buildmap-static-home.css\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-store\n`);
 console.log(JSON.stringify({staticHomeBytes: Buffer.byteLength(html),source: 'app/page.tsx',destination: 'index.html',noScripts:true,privateRoutesGenerated:0}));
+
+if (process.env.BUILDMAP_CONNECTED_READONLY === '1') {
+  const sourceShell=path.join(root,'scripts/fast-shell');
+  fs.copyFileSync(path.join(sourceShell,'index.html'),path.join(output,'fast.html'));
+  fs.copyFileSync(path.join(sourceShell,'app.js'),path.join(output,'__buildmap-fast.js'));
+  const extraCss=path.join(sourceShell,'styles.css');
+  if(fs.existsSync(extraCss))fs.copyFileSync(extraCss,path.join(output,'__buildmap-fast.css'));
+  fs.appendFileSync(headersPath,`/fast\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-store\n  X-BuildMap-Preview: connected-static-shell\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'\n  Referrer-Policy: same-origin\n  X-Content-Type-Options: nosniff\n/fast.html\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-store\n/__buildmap-fast.js\n  Cache-Control: no-store\n  X-Content-Type-Options: nosniff\n/__buildmap-fast.css\n  Cache-Control: no-store\n  X-Content-Type-Options: nosniff\n`);
+  console.log(JSON.stringify({staticMemberShell:true,privateDataGenerated:0,auth:'same-origin API only'}));
+}

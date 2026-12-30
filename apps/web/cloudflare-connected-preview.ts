@@ -1,5 +1,5 @@
 import { createServerClient, parseCookieHeader, serializeCookieHeader } from "@supabase/ssr";
-import handler from "vinext/server/fetch-handler";
+import { readMigrationData } from "./lib/cloudflare/migration-read";
 
 type Env = { NEXT_PUBLIC_SUPABASE_URL: string; NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: string };
 const common = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff", "X-BuildMap-Preview": "connected-readonly" };
@@ -58,13 +58,22 @@ const connectedPreview = {
       const builderId=await existingProfile(sb,auth.data.user.id);if(!builderId)return page("<h1>기존 계정을 확인할 수 없습니다.</h1>",403,headers);
       const projects=await sb.from("projects").select("id",{count:"exact",head:true}).eq("owner_builder_profile_id",builderId).is("archived_at",null);
       if(projects.error)return page("<h1>프로젝트 조회를 확인하지 못했습니다.</h1>",502,headers);
-      return page(`<h1>기존 계정 인증 성공</h1><p>기존 프로젝트 ${Number(projects.count??0)}개를 확인했습니다. 아래 화면은 읽기 전용 검수입니다.</p><div class="row"><a class="button" href="/dashboard">Dashboard 확인</a><a class="button secondary" href="/projects">프로젝트 확인</a></div>`,200,headers);
+      return page(`<h1>기존 계정 인증 성공</h1><p>기존 프로젝트 ${Number(projects.count??0)}개를 확인했습니다. 아래 화면은 읽기 전용 검수입니다.</p><div class="row"><a class="button" href="/dashboard">Dashboard 확인</a><a class="button secondary" href="/projects">프로젝트 확인</a><a class="button secondary" href="/fast#dashboard">빠른 회원 화면 검수</a></div>`,200,headers);
+    }
+    if(path.startsWith("/api/__migration-read/")) {
+      const headers=new Headers({...common,"Content-Type":"application/json; charset=utf-8",Vary:"Cookie"});
+      if(request.method!=="GET" || request.headers.get("sec-fetch-site")==="cross-site" || (request.headers.has("origin") && request.headers.get("origin")!==url.origin)) {
+        return new Response(JSON.stringify({error:"FORBIDDEN"}),{status:403,headers});
+      }
+      const result=await readMigrationData(client(request,env,headers),path.slice("/api/__migration-read".length));
+      return new Response(JSON.stringify(result.data),{status:result.status,headers});
     }
     // Existing pages only. Never send a provider callback, API request, server
     // action or mutation to the real router on this read-only verification host.
     const projectPath=/^\/projects\/[0-9a-f-]{36}(?:\/(?:decisions|evidence|feedback|feedback\/outcomes|integrations|workspace|workspace\/review))?$/i.test(path);
     if(get&&(path==="/dashboard"||path==="/projects"||projectPath)){
       if(!request.headers.has("cookie")&&!request.headers.has("authorization")&&!request.headers.has("rsc"))return redirect("/login");
+      const {default:handler}=await import("vinext/server/fetch-handler");
       const response=await handler.fetch(request,env,context);const headers=new Headers(response.headers);
       for(const [name,value] of Object.entries(common))headers.set(name,value);
       return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
@@ -73,4 +82,6 @@ const connectedPreview = {
   },
 };
 export default connectedPreview;
+
+
 

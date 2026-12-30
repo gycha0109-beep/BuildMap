@@ -23,7 +23,7 @@ export default defineConfig({
     assets: {
       htmlHandling: "auto-trailing-slash",
       notFoundHandling: "none",
-      runWorkerFirst: ["/*", "!/", "!/index.html", "!/__buildmap-static-home.css", "!/_next/static/*", "!/*/_next/static/*"],
+      runWorkerFirst: ["/*", "!/", "!/index.html", "!/__buildmap-static-home.css", "!/_next/static/*", "!/*/_next/static/*", ...(connectedReadOnly ? ["!/fast", "!/fast.html", "!/__buildmap-fast.js", "!/__buildmap-fast.css"] : [])],
     },
     env: {
       ASSETS: bindings.assets(),
@@ -31,4 +31,5 @@ export default defineConfig({
     },
   }),
 });
+
 
