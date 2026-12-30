@@ -1,5 +1,5 @@
 import {preflightProviderV2,stageProviderConnectionV2,claimProviderConnectionV2,releaseProviderConnectionV2} from "@/lib/provider-cutover/integrations";
-import { providerV2Mode, providerCanStage } from "@/lib/provider-cutover/v2";
+import { providerV2Mode, providerCanStage, figmaPublicOAuthEnabled } from "@/lib/provider-cutover/v2";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureBuilderContext } from "@/lib/buildmap/account";
 import {
@@ -99,6 +99,7 @@ export async function GET(request: NextRequest) {
     return appRedirect(request, `${integrationPath}?error=figma-read-link-invalid`);
   }
 
+  if(!figmaPublicOAuthEnabled()) return appRedirect(request, `${integrationPath}?error=figma-public-connection-pending`);
   let diagnosticPhase="preflight";
   let connectLease:string|null=null;
   try {

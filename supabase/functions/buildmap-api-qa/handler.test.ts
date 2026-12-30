@@ -153,12 +153,18 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
   assert.equal(providerCalls.length,4);
   // New separate app and key; legacy fixture data is immutable across the actual callback.
   const old=JSON.stringify(saved);
-  const v2={BUILDMAP_PROVIDER_V2_MODE:"staged",FIGMA_V2_APP_CONFIRMED:"1",FIGMA_CLIENT_ID_V2:"fixture-new-client",FIGMA_CLIENT_SECRET_V2:"fixture-new-secret",FIGMA_OAUTH_STATE_SECRET_V2:"fixture-v2-state-secret-not-live",FIGMA_CREDENTIAL_ENCRYPTION_KEY_V2:Buffer.alloc(32,72).toString("base64"),FIGMA_CREDENTIAL_PROOF_KEY_V2:Buffer.alloc(32,73).toString("base64"),FIGMA_REDIRECT_URI_V2:env.origin+"/api/integrations/figma/callback"};
+  const v2={BUILDMAP_FIGMA_PUBLIC_OAUTH_ENABLED:"1",BUILDMAP_PROVIDER_V2_MODE:"staged",FIGMA_V2_APP_CONFIRMED:"1",FIGMA_CLIENT_ID_V2:"fixture-new-client",FIGMA_CLIENT_SECRET_V2:"fixture-new-secret",FIGMA_OAUTH_STATE_SECRET_V2:"fixture-v2-state-secret-not-live",FIGMA_CREDENTIAL_ENCRYPTION_KEY_V2:Buffer.alloc(32,72).toString("base64"),FIGMA_CREDENTIAL_PROOF_KEY_V2:Buffer.alloc(32,73).toString("base64"),FIGMA_REDIRECT_URI_V2:env.origin+"/api/integrations/figma/callback"};
   for(const [k,v] of Object.entries(v2)){previous.set(k,Deno.env.get(k));Deno.env.set(k,v);}
   const v2auth=createFigmaAuthorization({projectId:project,linkId:link,userId:user});
   const v2url=new URL(v2auth.url);challenge=v2url.searchParams.get("code_challenge")??"";
   assert.equal(v2url.searchParams.get("client_id"),v2.FIGMA_CLIENT_ID_V2);
   const callbackV2="/api/integrations/figma/callback?code=fixture-code&state="+encodeURIComponent(v2url.searchParams.get("state")??"");
+  Deno.env.delete("BUILDMAP_FIGMA_PUBLIC_OAUTH_ENABLED");
+  const beforePending=providerCalls.length;
+  const pendingCallback=await run(request(callbackV2,"sb-fixture-auth-token=owner; buildmap_figma_oauth_session="+v2auth.sessionCookie));
+  assert.match(pendingCallback.headers.get("Location")??"",/figma-public-connection-pending/);
+  assert.equal(providerCalls.length,beforePending);
+  Deno.env.set("BUILDMAP_FIGMA_PUBLIC_OAUTH_ENABLED","1");
   const staged=await run(request(callbackV2,"sb-fixture-auth-token=owner; buildmap_figma_oauth_session="+v2auth.sessionCookie));
   assert.match(staged.headers.get("Location")??"",/figma-v2-staged/);
   assert.equal(v2row?.status,"staged");assert.equal(JSON.stringify(saved),old);

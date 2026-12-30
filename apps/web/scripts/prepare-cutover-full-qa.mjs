@@ -27,6 +27,12 @@ for(const [before,after] of [
 const homePath=path.join(assets,'index.html');
 const home=fs.readFileSync(homePath,'utf8').replace('AI Review','Review').replace('프로젝트에서 있었던 일을 편하게 남기면 BuildMap이 의미 있는 판단 후보만 골라 구조화하고, Builder가 공식 Decision으로 확정합니다.','프로젝트에서 있었던 일을 편하게 남기고, 중요한 판단을 직접 정리해 공식 Decision으로 확정합니다.');
 fs.writeFileSync(homePath,home);
+if(release){
+ const fastPath=path.join(assets,'fast.html');
+ fs.writeFileSync(fastPath,fs.readFileSync(fastPath,'utf8').replace('BuildMap · 독립 검수','BuildMap').replace('빠른 읽기 화면에는 JavaScript가 필요합니다.','BuildMap을 사용하려면 JavaScript가 필요합니다.'));
+ js=js.replaceAll('BuildMap · 읽기 전용','BuildMap').replace('node("div","fast-fallback",link("muted",original,"기존 화면 열기 ↗")),','').replace(',button(original,"기존 화면 열기",true)','').replace('잠시 후 다시 시도하거나 기존 화면을 이용해 주세요.','잠시 후 다시 시도해 주세요.');
+}
+
 fs.writeFileSync(path.join(assets,'__buildmap-fast.js'),js);
 config.main='../../cloudflare-full-app-preview.ts';delete config.compatibility_flags;config.compatibility_flags=['nodejs_compat'];
 fs.writeFileSync(path.join(out,'wrangler.json'),JSON.stringify(config,null,2));console.log(release?'Prepared release assets; no deployment or writes enabled.':'Prepared full candidate on existing connected QA origin; no deployment or writes enabled.');

@@ -15,6 +15,7 @@ export function providerV2Mode(env:NodeJS.ProcessEnv=process.env):ProviderV2Mode
  if(mode==='staged'||mode==='active')return mode
  throw Error('invalid provider migration mode')
 }
+export function figmaPublicOAuthEnabled(env:NodeJS.ProcessEnv=process.env){return providerV2Mode(env)==="legacy"||env.BUILDMAP_FIGMA_PUBLIC_OAUTH_ENABLED==="1"}
 export function providerNativeEnabled(env:NodeJS.ProcessEnv=process.env){return providerV2Mode(env)==="active"&&env.BUILDMAP_PROVIDER_V2_NATIVE_ENABLED==="1"}
 export function providerCanStage(env:NodeJS.ProcessEnv=process.env){return providerV2Mode(env)==="staged"||providerNativeEnabled(env)}
 function serverKey(provider:Provider,kind:'ENCRYPTION_KEY'|'PROOF_KEY',env:NodeJS.ProcessEnv){

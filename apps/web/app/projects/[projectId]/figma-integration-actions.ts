@@ -1,5 +1,5 @@
 "use server";
-import { providerV2Mode,providerCanStage,providerNativeEnabled } from "@/lib/provider-cutover/v2";
+import { providerV2Mode,providerCanStage,providerNativeEnabled,figmaPublicOAuthEnabled } from "@/lib/provider-cutover/v2";
 import { activateExistingProviderV2, preflightProviderV2,disconnectProviderV2,tryConnectSharedProviderV2 } from "@/lib/provider-cutover/integrations";
 
 import { cookies } from "next/headers";
@@ -80,6 +80,7 @@ export async function beginFigmaReadConnectionAction(projectId: string, formData
     let shared=false;
     try{shared=await tryConnectSharedProviderV2(supabase,projectId,linkId,"figma");}catch(e){if(e instanceof FigmaProviderError){const status=e.status;console.warn("Figma shared read validation",{status,retryAfterSeconds:e.retryAfterSeconds});redirect(integrationsPath(projectId,{error:status===429?"figma-rate-limited":status===401||status===403?"figma-authorization-invalid":status===404?"figma-resource-not-authorized":"figma-provider-unavailable",retryAfter:status===429&&Number.isFinite(e.retryAfterSeconds)&&Number(e.retryAfterSeconds)>0?String(Math.ceil(Number(e.retryAfterSeconds))):undefined}));}const reasons:Record<string,string>={"Shared identity or history unavailable":"identity","Shared pointer changed":"pointer","Figma resource mismatch":"resource","provider v2 operation rejected":"database","server only":"runtime","missing or invalid v2 provider server key":"key-format","v2 provider proof invalid":"proof"};const reason=e instanceof Error?reasons[e.message]??"other":"other";console.warn("Figma shared verification",{reason});redirect(integrationsPath(projectId,{error:"figma-shared-"+reason}));}
     if(shared){revalidatePath(`/projects/${projectId}/integrations`);redirect(integrationsPath(projectId,{updated:"figma-read-connected"}));}
+    if(!figmaPublicOAuthEnabled())redirect(integrationsPath(projectId,{error:"figma-public-connection-pending"}));
     try{await preflightProviderV2(supabase,linkId,"figma");}catch{redirect(integrationsPath(projectId,{error:"figma-binding-save"}));}
   }
   const authorization = createFigmaAuthorization({ projectId, linkId, userId: user.id });
