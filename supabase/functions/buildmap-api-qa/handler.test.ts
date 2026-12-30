@@ -6,7 +6,7 @@ import {createFigmaAuthorization} from "./generated/lib/figma/oauth.ts";
 import type {Client} from "./runtime/context.ts";
 
 Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confirm, concurrency",async()=>{
- const env={url:"https://fixture.supabase.co",publicKey:"sb_publishable_fixture",origin:"https://fixture.example",providerRoutesEnabled:true};
+ const env={url:"https://fixture.supabase.co",publicKey:"sb_publishable_fixture",origin:"https://fixture.example",providerRoutesEnabled:true,authConfirmationEnabled:true};
  const project="00000000-0000-4000-8000-000000000011",link="00000000-0000-4000-8000-000000000012",user="fixture-user";
  const fileKey="abcdefghijklmnopqrstuv",pointer="https://www.figma.com/design/"+fileKey+"/Fixture";
  const configured={FIGMA_CLIENT_ID:"fixture-client",FIGMA_CLIENT_SECRET:"fixture-secret",FIGMA_OAUTH_STATE_SECRET:"only-fixture-state-material-not-a-live-key",FIGMA_CREDENTIAL_ENCRYPTION_KEY:Buffer.alloc(32,71).toString("base64"),FIGMA_REDIRECT_URI:env.origin+"/api/integrations/figma/callback"};

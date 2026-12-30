@@ -1,0 +1,474 @@
+"use strict";
+
+const root = document.getElementById("fast-shell");
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
+const cardTypeLabels = Object.freeze({
+  problem_found: "문제 발견", problem_definition_changed: "문제 정의 변경", hypothesis_created: "가설 생성",
+  hypothesis_refuted: "가설 반박", experiment: "실험", user_feedback: "사용자 피드백",
+  feature_added: "기능 추가", feature_removed: "기능 제거", decision_kept: "판단 유지", decision_changed: "판단 변경",
+  pivot: "방향 전환", release: "릴리즈", handoff_note: "인수인계 메모"
+});
+const lifecycleLabels = Object.freeze({builder_draft:"Builder Draft",active:"Active",paused:"Paused",completed:"Completed"});
+const visibilityLabels = Object.freeze({private:"Private",unlisted:"Unlisted",public:"Public"});
+const text = value => typeof value === "string" ? value : typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+const list = value => Array.isArray(value) ? value.filter(item => item && typeof item === "object" && !Array.isArray(item)) : [];
+const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+const label = (map,key) => Object.hasOwn(map,key) ? map[key] : text(key);
+const date = value => {const d=new Date(value??"");return Number.isFinite(d.valueOf())?dateFormat.format(d):"";};
+const direction = card => card ? text(card.change_content)||text(card.decision)||text(card.structured_summary) : "";
+const id = value => typeof value==="string" && uuidPattern.test(value) ? value : null;
+const routeHref = (page,projectId) => "#"+page+(projectId?"/"+projectId:"");
+const projectHref = projectId => "/projects/"+projectId;
+const node = (tag,cls,...children) => {
+  const el=document.createElement(tag);
+  if(cls) el.className=cls;
+  for(const child of children.flat(Infinity)) if(child!==null&&child!==undefined&&child!==false) el.append(child instanceof Node ? child : document.createTextNode(text(child)));
+  return el;
+};
+const link = (cls,href,...children) => {const a=node("a",cls,...children);a.href=href;return a;};
+const badge = (value,tone="neutral") => node("span","badge "+tone,value);
+const button = (href,title,secondary=false) => link("button"+(secondary?" secondary":""),href,title);
+const muted = value => node("span","muted",value);
+const empty = (title,detail,action) => node("div","empty-state",node("strong","",title),node("span","",detail),action);
+const styled = (el, cls) => {el.classList.add(cls);return el;};
+const meta = (...items) => node("div","metadata-row",items.filter(Boolean).map(item=>node("span","",item)));
+const sectionHead = (kicker,title,help,action) => node("div","section-head",node("div","",node("p","section-kicker",kicker),node("h2","",title),help&&node("p","section-help",help)),action);
+const surface = (kicker,title,help,action,...children) => node("section","surface-card",sectionHead(kicker,title,help,action),children);
+const rowHead = (kicker,title,help,action) => node("div","row",node("div","",node("p","section-kicker",kicker),styled(node("h2","",title),"fast-heading-tight"),node("p","section-help",help)),action);
+const metric = (title,value,note,href) => {
+  const children=[node("span","metric-label",title),node("strong","metric-value",value),node("span","metric-note",note)];
+  return href?link("metric-card project-row-link",href,children):node("div","metric-card",children);
+};
+const pageHeader = (kicker,title,description,action) => node("header","page-header",node("div","",node("p","eyebrow",kicker),node("h1","",title),node("p","page-description",description)),node("div","header-actions",action));
+
+function navLink(icon,title,href,active=false,cls="nav-link") {
+  const a=link(cls+(active?" active":""),href,icon&&node("span","nav-icon",icon),title);
+  if(active)a.setAttribute("aria-current","page");
+  return a;
+}
+function shell(route,builderName,project,content) {
+  const name=text(builderName).trim()||"Builder", projectId=project&&id(project.id);
+  const original=projectId?projectHref(projectId)+(routeSegments[route.page]||""):route.page==="projects"?"/projects":"/dashboard";
+  const globals=node("nav","nav-group",node("span","nav-label","BuildMap"),
+    navLink("D","Dashboard",routeHref("dashboard"),route.page==="dashboard"),
+    navLink("P","Projects",routeHref("projects"),route.page==="projects"));
+  globals.setAttribute("aria-label","Global navigation");
+  let current=null;
+  if(projectId){
+    current=node("nav","nav-group",node("span","nav-label","Current project"),
+      navLink("O","Overview",routeHref("project",projectId),route.page==="project"),
+      navLink("C","Capture",routeHref("workspace",projectId),route.page==="workspace"),navLink("R","Review",routeHref("review",projectId),route.page==="review"),
+      navLink("✓","Decisions",routeHref("decisions",projectId),route.page==="decisions"));
+    current.setAttribute("aria-label","Project navigation");
+  }
+  const sidebar=node("aside","sidebar",link("brand",routeHref("dashboard"),node("span","brand-mark","BM"),"BuildMap"),
+    projectId&&node("div","sidebar-project-name",project.title),
+    node("div","sidebar-scroll",globals,current),
+    node("div","sidebar-footer",node("div","builder-chip",node("span","builder-avatar",Array.from(name)[0]?.toUpperCase()||"B"),node("div","builder-copy",node("strong","",name),node("small","","Builder"))),
+      miniForm("signOutAction",{},{},"로그아웃",true)));
+  return node("div","app-shell",sidebar,node("main","app-main",node("div","app-content",node("div","page-stack",node("div","fast-fallback",link("muted",original,"기존 화면 열기 ↗")),content))));
+}
+
+function projectItems(projects,limit=Infinity) {
+  if(!projects.length)return empty("아직 프로젝트가 없습니다.","Projects에서 첫 프로젝트를 생성하세요.");
+  return node("ul","project-list",projects.slice(0,limit).map(project=>{
+    const p=id(project.id);
+    if(!p)return null;
+    return node("li","project-row-link",link("",routeHref("project",p),
+      node("div","project-row-title",node("strong","",project.title),muted("→")),
+      node("p","project-row-description",text(project.one_line_description)||"설명 없음"),
+      meta(label(lifecycleLabels,project.lifecycle_status),"·",label(visibilityLabels,project.visibility_status),"·",date(project.updated_at))));
+  }));
+}
+
+function dashboard(data) {
+  const projects=list(data.projects), recent=list(data.recentDecisions);
+  const latest=projects.find(p=>id(p.id));
+  const projectById=new Map(projects.filter(p=>id(p.id)).map(p=>[p.id,p]));
+  const capture=latest?node("section","editor-card",sectionHead("Quick capture","지금 프로젝트에서 무슨 일이 있었나요?","구현 중 발견, 사용자 반응, 고민, 방향 변경을 그대로 적으세요. 원문은 AI 처리 전에 먼저 보존됩니다.",badge("AI triage","ai")),
+    formAction("captureFromDashboardAction",{},[selectField("projectId","Project",projects.filter(p=>id(p.id)).map(p=>[p.id,p.title]),latest.id),field("body","Capture","",{rows:6,max:10000,required:true}),node("p","muted","단순 작업은 보관하고, 중요한 판단만 Review로 보냅니다.")],"정리하기"))
+    :node("section","hero-card",node("p","eyebrow","Start capturing"),node("h2","","첫 프로젝트를 만들고 바로 Capture를 시작하세요."),node("p","","Problem이나 Hypothesis를 먼저 정리할 필요 없이, 만드는 과정에서 생긴 일을 그대로 남기면 됩니다."),button(routeHref("projects"),"프로젝트 만들기"));
+  const timeline=recent.length?node("div","timeline",recent.map(decision=>node("div","timeline-item",date(decision.approved_at)&&node("time","",date(decision.approved_at)),id(decision.project_id)?link("",routeHref("decisions",decision.project_id),node("strong","",decision.title)):node("strong","",decision.title),node("p","",projectById.get(decision.project_id)?.title||"Project")))):empty("아직 Decision이 없습니다.","Capture에서 중요한 판단이 생기면 Review를 거쳐 이곳에 쌓입니다.");
+  return node("div","page-stack",pageHeader("Builder dashboard","중요한 판단을 놓치지 마세요.","정리하지 말고 먼저 남기세요. BuildMap이 의미 있는 판단 후보만 Review로 올립니다.",button(routeHref("projects"),"프로젝트 관리",true)),
+    capture,node("div","metric-grid",metric("Projects",projects.length,"진행 중 프로젝트"),metric("Open Review",count(data.reviewCount),"Builder 확인 필요"),metric("Decisions",count(data.approvedCount),"공식 판단 기록")),
+    node("div","dashboard-grid",surface("Projects","최근 프로젝트","",button(routeHref("projects"),"전체 보기",true),projectItems(projects,4)),surface("Decision timeline","최근 공식 판단","",null,timeline)));
+}
+
+function projects(data) {
+  const rows=list(data.projects);
+  return node("div","page-stack",pageHeader("Projects","프로젝트","프로젝트를 만들면 바로 Capture를 시작할 수 있습니다. 문제 정의나 가설을 먼저 작성할 필요는 없습니다.",button(routeHref("dashboard"),"Dashboard",true)),
+    node("div","projects-layout",surface("Project index","내 프로젝트","최근 변경 순으로 표시됩니다.",badge(rows.length+" projects","primary"),projectItems(rows)),
+      surface("New project","이름만 정하고 시작하세요","생성 직후 Capture로 이동합니다. 프로젝트 설명은 필요할 때만 짧게 남기면 됩니다.",null,formAction("createProjectAction",{},[field("title","프로젝트 이름","",{max:120,required:true}),field("description","한 줄 설명 · 선택","",{rows:4,max:280})],"만들고 Capture 시작"))));
+}
+
+function projectHeader(project,route) {
+  const tabs=[["Overview","project"],["Capture","workspace"],["Review","review"],["Decisions","decisions"],["Evidence","evidence"],["Feedback","feedback"],["Outcomes","outcomes"],["Integrations","integrations"]].map(([title,page])=>[title,routeHref(page,project.id),page]);
+  const nav=node("nav","project-tabs",tabs.map(([title,href,page])=>navLink("",title,href,page===route.page,"project-tab")));
+  nav.setAttribute("aria-label","Project sections");
+  const publicHref=project.visibility_status==="public"&&typeof project.public_slug==="string"&&slugOk(project.public_slug)?"/p/"+encodeURIComponent(project.public_slug):null;
+  return [node("header","project-header",node("div","",node("p","eyebrow","Project"),node("h1","",project.title),node("p","project-description",text(project.one_line_description)||"설명 없음"),node("div","project-meta",badge(label(lifecycleLabels,project.lifecycle_status),"primary"),badge(label(visibilityLabels,project.visibility_status)))),
+    publicHref&&node("div","header-actions",button(publicHash("public",project.public_slug),"Public Map ↗",true))),nav];
+}
+function decisionCard(card,compact=false) {
+  const detail=(name,value)=>value?node("div","detail-block",node("span","detail-label",name),node("p","detail-value",value)):null;
+  const details=!compact?styled(node("div","page-stack",
+    card.evidence||card.decision?node("div","detail-grid",detail("근거",card.evidence),detail("판단",card.decision)):null,
+    detail("변경",card.change_content),detail("다음 확인",card.next_check)),"fast-details-gap"):null;
+  return node("article","decision-card",node("div","decision-card-content",
+    node("div","row",styled(node("div","row",badge("Approved","success"),badge(label(cardTypeLabels,card.card_type)),card.importance==="major_turning_point"&&badge("주요 전환점","review")),"fast-row-start"),date(card.approved_at)&&node("time","muted",date(card.approved_at))),
+    node("h3","",card.title),node("p","decision-summary",card.structured_summary),details,
+    node("footer","decision-footer",node("span","","공식 Decision Record"),node("span","",card.visibility_status))));
+}
+function currentDirection(latest,projectId,overview) {
+  const current=direction(latest);
+  return node("section","hero-card",node("p","section-kicker","Current direction"),current?
+    [node("h2","",current),node("div","hero-meta",badge("공식 Decision에서 파생","success"),date(latest.approved_at)&&muted("마지막 판단 "+date(latest.approved_at))),
+      styled(node("p","",overview?"별도 상태값을 입력하지 않고 가장 최근 승인 Decision의 변경·판단·요약을 기준으로 표시합니다.":"가장 최근 승인 Decision의 변경·판단·요약을 기준으로 현재 방향을 보여줍니다."),"fast-no-bottom")]:
+    empty("아직 공식 Current Direction이 없습니다.","중요한 판단을 Capture하고 Decision으로 확정하면 현재 방향이 자동으로 나타납니다.",button(routeHref("workspace",projectId),"첫 Capture 남기기")));
+}
+const decisionMeta = card => meta(label(cardTypeLabels,card.card_type),date(card.approved_at));
+function pointList(points,limit=Infinity,callback) {
+  if(!points.length)return empty("아직 주요 전환점이 없습니다.","프로젝트 방향을 크게 바꾼 판단만 선택적으로 표시합니다.");
+  return node("ul","compact-list",points.slice(0,limit).map(card=>{
+    const inside=node("div","",node("p","",card.title),decisionMeta(card));
+    if(callback&&id(card.id)){const a=link("","#decision-"+card.id,inside);a.addEventListener("click",event=>{event.preventDefault();callback(card.id);});return node("li","compact-item",a);}
+    return node("li","compact-item",inside);
+  }));
+}
+function overview(data,route) {
+  const project=data.project,latest=data.latestDecision||null,points=list(data.majorTurningPoints),timeline=list(data.timelineCards),current=direction(latest);
+  const latestMetric=link("metric-card project-row-link",routeHref("decisions",project.id),node("span","metric-label","Latest Decision"),
+    styled(node("strong","",text(latest?.title)||"아직 Decision 없음"),"fast-latest-value"),
+    node("span","metric-note",date(latest?.approved_at)||"첫 공식 판단을 남겨보세요."));
+  const timelineView=timeline.length?node("div","timeline",timeline.map(card=>node("div","timeline-item",date(card.approved_at)&&node("time","",date(card.approved_at)),card.importance==="major_turning_point"&&styled(node("div","",badge("주요 전환점","review")),"fast-point-gap"),node("strong","",card.title),node("p","",label(cardTypeLabels,card.card_type)," — ",direction(card)))),current&&node("div","timeline-item",node("time","","현재"),node("strong","","Current direction"),node("p","",current))):
+    empty("아직 Decision Timeline이 비어 있습니다.","Capture에서 중요한 판단을 남기면 프로젝트의 변화 흐름이 만들어집니다.");
+  return node("div","page-stack",projectHeader(project,route),rowHead("Project overview","프로젝트가 여기까지 온 이유","현재 방향과 그 방향을 만든 주요 Decision을 한눈에 확인합니다.",button(routeHref("workspace",project.id),"Capture 남기기")),
+    currentDirection(latest,project.id,true),
+    node("div","form-grid-3",latestMetric,metric("Open Review",count(data.reviewCount),data.reviewCount>0?"Builder 확인이 필요한 판단 후보":"검토 대기 항목 없음",routeHref("review",project.id)),metric("Major Turning Points",points.length,"프로젝트 방향을 크게 바꾼 공식 판단",routeHref("decisions",project.id))),
+    node("div","overview-grid",surface("Project map preview","How this project got here","최근 공식 판단을 오래된 순서부터 현재 방향까지 이어서 봅니다.",button(routeHref("decisions",project.id),"전체 Project Map",true),timelineView),
+      styled(node("div","page-stack",surface("Latest decision","최근 공식 판단","",null,latest?decisionCard(latest,true):empty("아직 승인된 판단이 없습니다.","Review에서 AI Candidate를 확인하고 Decision으로 기록하세요.")),
+        surface("Major turning points","주요 전환점","",badge(points.length,"review"),pointList(points,4)),
+        surface("Project context","현재 문제","",button(routeHref("workspace",project.id),"Context 열기",true),data.problem?node("div","",node("p","detail-value",data.problem.current_text),date(data.problem.updated_at)&&styled(meta("마지막 저장 "+date(data.problem.updated_at)),"fast-context-date")):empty("현재 문제는 선택 입력입니다.","필요할 때 Project Context에서 문제와 가설을 보완할 수 있습니다."))),"fast-side-gap")));
+}
+
+function decisions(data,route) {
+  const project=data.project,rows=list(data.decisions),latest=rows.at(-1)||null,points=rows.filter(card=>card.importance==="major_turning_point"),current=direction(latest);
+  const published=rows.filter(card=>card.visibility_status==="published"&&card.sensitivity_status==="normal"),sensitive=rows.filter(card=>card.sensitivity_status==="sensitive"),isPublic=project.visibility_status==="public";
+  const publicHref=isPublic&&typeof project.public_slug==="string"&&slugOk(project.public_slug)?"/p/"+encodeURIComponent(project.public_slug):null;
+  const publication=surface("Publication","Public Project Map","프로젝트 공개 여부와 외부에 보여줄 공식 Decision을 Builder가 직접 선택합니다. 공개 화면에는 승인됨 + 공개됨 + 민감 정보 없음 Decision만 나타납니다.",
+    node("div","header-actions",badge(isPublic?"Project public":"Project private",isPublic?"success":"neutral"),badge(published.length+" public decisions","primary"),sensitive.length>0&&badge(sensitive.length+" sensitive","danger")),
+    node("div","subpanel",node("div","row",node("div","",node("strong","",isPublic?"현재 외부에서 읽을 수 있습니다.":"현재 Builder에게만 보입니다."),node("p","muted","Builder가 공개 또는 비공개 상태를 선택합니다.")),node("div","header-actions",publicHref&&button(publicHash("public",project.public_slug),"Public Map 열기 ↗",true),miniForm(isPublic?"unpublishProjectAction":"publishProjectAction",route,{},isPublic?"프로젝트 비공개":"Public Map 공개",!isPublic)))),
+    rows.length?styled(node("div","stack",node("div","",node("strong","","Decision 공개 상태"),node("p","section-help","공식 기록의 공개 상태와 민감도를 확인합니다.")),node("ul","compact-list",rows.map(card=>node("li","compact-item",node("p","",card.title),node("div","metadata-row",label(cardTypeLabels,card.card_type),date(card.approved_at),card.sensitivity_status==="sensitive"?badge("Sensitive · hidden","danger"):card.visibility_status==="published"?badge("Public","success"):card.visibility_status==="publishable"?badge("Publishable","primary"):badge("Internal")),node("div","header-actions",card.sensitivity_status!=="sensitive"&&miniForm(card.visibility_status==="published"?"hideDecisionAction":"publishDecisionAction",route,{changeCardId:card.id},card.visibility_status==="published"?"공개에서 내리기":"Public Map에 공개"),miniForm(card.sensitivity_status==="sensitive"?"markDecisionNormalAction":"markDecisionSensitiveAction",route,{changeCardId:card.id},card.sensitivity_status==="sensitive"?"민감 해제":"민감 처리")))))),"fast-publications-gap"):null);
+  const cards=rows.length?styled(node("div","timeline",rows.map((card,index)=>{
+    const item=node("div","timeline-item",styled(node("div","metadata-row","Decision "+(index+1)+" / "+rows.length,card.visibility_status==="published"&&card.sensitivity_status==="normal"?badge("Public","success"):card.sensitivity_status==="sensitive"?badge("Sensitive","danger"):badge("Internal")),"fast-card-meta"),decisionCard(card));
+    if(id(card.id))item.id="decision-"+card.id;
+    return item;
+  }),current&&node("div","timeline-item",node("time","","현재"),node("strong","","Current direction"),node("p","",current))),"fast-timeline-gap"):null;
+  const history=rows.length?[currentDirection(latest,project.id,false),node("div","overview-grid",surface("Decision timeline","How this project got here","첫 공식 판단부터 현재 방향까지 하나의 연속된 변화 흐름으로 읽습니다.",null,cards),
+    styled(node("div","page-stack",surface("Major turning points","큰 방향 전환만 빠르게 보기","전체 기록을 읽기 전에 프로젝트의 큰 변곡점부터 훑을 수 있습니다.",badge(points.length,"review"),pointList(points,Infinity,cardId=>document.getElementById("decision-"+cardId)?.scrollIntoView({behavior:"smooth",block:"start"}))),
+      surface("Latest decision","현재 방향을 만든 마지막 판단","",null,decisionCard(latest,true))),"fast-side-gap"))]:
+    empty("아직 공식 판단이 없습니다.","Review에서 판단 후보를 확인하고 기록하면 프로젝트의 Decision History가 여기서 시작됩니다.",button(routeHref("review",project.id),"Review 열기"));
+  return node("div","page-stack",projectHeader(project,route),rowHead("Project map","왜 지금 이렇게 되었는가","공식 Decision을 오래된 순서부터 현재 방향까지 이어서 읽습니다. 큰 방향 전환은 주요 전환점으로 따로 표시합니다.",node("div","header-actions",badge(rows.length+" decisions","success"),badge(points.length+" turning points","review"),button(routeHref("review",project.id),"Review",true))),publication,history);
+}
+
+const HYPOTHESIS={assumed:"가정",validating:"검증 중",partially_validated:"부분 검증",validated:"검증됨",refuted:"반박됨",held:"보류"};
+const FEEDBACK={new:"New",reviewing:"Reviewing",reflected:"Reflected",not_reflected:"Not reflected"};
+const slugOk=v=>typeof v==="string"&&/^[a-z0-9가-힣][a-z0-9가-힣_-]{0,200}$/i.test(v);
+const decodeSlug=v=>{try{const decoded=decodeURIComponent(v);return slugOk(decoded)?decoded:null}catch{return null}};
+const safeExternal=v=>{try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password?u.href:null}catch{return null}};
+function providerUrl(provider,value){const raw=safeExternal(value);if(!raw)return null;const u=new URL(raw);const host=u.hostname.toLowerCase();if(provider==="github"&&host==="github.com"&&/^\/[^/]+\/[^/]+(?:\/.*)?$/.test(u.pathname))return raw;if(provider==="notion"&&(host==="notion.so"||host.endsWith(".notion.so")||host==="notion.site"||host.endsWith(".notion.site")))return raw;if(provider==="figma"&&(host==="figma.com"||host==="www.figma.com"))return raw;return null;}
+const publicHash=(page,slug)=>"#"+page+"/"+encodeURIComponent(slug);
+const projectPage=(page,p)=>routeHref(page,p);
+function toast(message,tone="error"){const el=node("div","alert "+tone,message);el.setAttribute("role","status");return el;}
+function field(name,title,value="",opts={}){
+  const input=node(opts.rows?"textarea":"input","");
+  input.name=name;input.value=text(value);
+  if(opts.rows)input.rows=opts.rows;else input.type=opts.type||"text";
+  if(opts.max)input.maxLength=opts.max;
+  if(opts.min)input.minLength=opts.min;
+  if(opts.required)input.required=true;
+  if(opts.placeholder)input.placeholder=opts.placeholder;
+  if(opts.autocomplete)input.autocomplete=opts.autocomplete;
+  return node("label","field",node("span","",title),input);
+}
+function selectField(name,title,options,value){
+ const select=node("select","");select.name=name;
+ for(const [v,l] of options){const option=node("option","",l);option.value=v;select.append(option);}
+ select.value=text(value)||options[0]?.[0]||"";
+ return node("label","field",node("span","",title),select);
+}
+function hidden(name,value){const input=node("input","");input.type="hidden";input.name=name;input.value=text(value);return input;}
+function checkbox(name,title){const input=node("input","");input.type="checkbox";input.name=name;return node("label","row fast-checkbox",input,node("span","",title));}
+function submit(title,secondary=false,action){const b=node("button","button"+(secondary?" secondary":""),title);b.type="submit";if(action)b.dataset.action=action;return b;}
+function navigationTarget(raw){
+ if(typeof raw!=="string"||!raw.startsWith("/")||raw.startsWith("//")||raw.includes("\\"))return null;
+ let u;try{u=new URL(raw,location.origin)}catch{return null}
+ if(u.origin!==location.origin)return null;
+ const pathname=u.pathname, q=u.search;
+ if(pathname==="/dashboard"||pathname==="/projects")return "/fast#"+pathname.slice(1)+q;
+ if(pathname==="/login")return "/fast#login"+q;
+ const p=pathname.match(/^\/projects\/([0-9a-f-]+)(?:\/(.*))?$/i);
+ if(p&&id(p[1])){
+  const segment=p[2]||"", page={"":"project",workspace:"workspace","workspace/review":"review",decisions:"decisions",evidence:"evidence",feedback:"feedback","feedback/outcomes":"outcomes",integrations:"integrations"}[segment];
+  if(page)return "/fast#"+page+"/"+p[1]+q;
+ }
+ const pub=pathname.match(/^\/p\/([^/]+)(\/feedback)?$/i);
+ if(pub&&decodeSlug(pub[1]))return "/fast#"+(pub[2]?"public-feedback":"public")+"/"+encodeURIComponent(decodeSlug(pub[1]))+q;
+ if(pathname==="/")return "/";
+ return pathname+q;
+}
+function providerRedirect(raw,action){
+ if(!/^begin(?:GitHub|Notion|Figma)ReadConnectionAction$/.test(action))return null;
+ const u=safeExternal(raw);if(!u)return null;
+ const parsed=new URL(u),hosts={beginGitHubReadConnectionAction:["github.com"],beginNotionReadConnectionAction:["api.notion.com","www.notion.so","notion.so"],beginFigmaReadConnectionAction:["www.figma.com","figma.com"]};
+ return hosts[action]?.includes(parsed.hostname)?u:null;
+}
+function formAction(action,route,children,labelText,extra={}){
+ const form=node("form",extra.cls||"stack",children,labelText&&submit(labelText,extra.secondary),node("div","fast-form-message"));form.method="post";form.action="/api/__migration-action/"+action;
+ let busy=false;
+ form.addEventListener("submit",async event=>{
+   event.preventDefault();if(busy)return;busy=true;
+   const selected=event.submitter?.dataset.action||action,fields={};
+   for(const [name,value] of new FormData(form))if(typeof value==="string")fields[name]=value;
+   const controls=[...form.querySelectorAll("button,input,textarea,select")].filter(e=>!e.disabled);controls.forEach(e=>e.disabled=true);form.setAttribute("aria-busy","true");
+   const message=form.querySelector(".fast-form-message");message.replaceChildren(toast("처리 중…","success"));
+   try{
+     const response=await fetch("/api/__migration-action/"+selected,{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"manual",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({...(route?.projectId?{projectId:route.projectId}:{}),...(route?.publicSlug?{publicSlug:route.publicSlug}:{}),fields})});
+     if(response.status===401){location.assign("/fast#login");return;}
+     if(!response.ok){message.replaceChildren(toast(response.status===403?"권한이 없거나 요청이 만료되었습니다.":"요청을 완료하지 못했습니다. 다시 시도해 주세요."));return;}
+     const data=await response.json(),target=navigationTarget(data.redirect)||providerRedirect(data.redirect,selected);
+     if(data.redirect&&!target){message.replaceChildren(toast("안전하지 않은 이동 주소가 반환되었습니다."));return;}
+     if(target){const u=new URL(target,location.origin);if(u.href===location.href){render();return;}location.assign(target);return;}
+     if(data.error){message.replaceChildren(toast("요청을 완료하지 못했습니다. 입력을 다시 확인해 주세요."));return;}
+     render();
+   }catch{message.replaceChildren(toast("연결이 끊겼습니다. 입력값을 보존했습니다. 다시 시도해 주세요."));}
+   finally{busy=false;controls.forEach(e=>e.disabled=false);form.setAttribute("aria-busy","false");}
+ });
+ return form;
+}
+const miniForm=(action,r,values,title,secondary=true)=>formAction(action,r,Object.entries(values).map(([k,v])=>hidden(k,v)),title,{cls:"fast-inline-form",secondary});
+const optionalStatus=(route)=>route.query?.get("error")?toast("요청을 완료하지 못했습니다. 입력과 권한을 확인해 주세요."):route.query?.get("updated")||route.query?.get("message")?toast("요청을 처리했습니다.","success"):null;
+function workspace(data,r){
+ const captures=list(data.captures),hypotheses=list(data.hypotheses),problem=data.problem;
+ return node("div","page-stack",projectHeader(data.project,r),optionalStatus(r),
+   node("section","editor-card",sectionHead("Capture","지금 프로젝트에서 무슨 일이 있었나요?","구현 중 발견, 사용자 반응, 고민, 방향 변경을 그대로 적으세요. 원문은 AI 처리 전에 먼저 보존됩니다.",badge("AI triage","ai")),
+     formAction("captureAndAssessAction",r,[field("body","Capture","",{rows:7,max:10000,required:true,placeholder:"구현 과정에서 생긴 발견과 판단을 그대로 기록하세요."}),node("p","muted","단순 작업은 보관하고, 의미 있는 판단만 Review로 올립니다.")],"정리하기")),
+   surface("Recent captures","최근 기록","",button(projectPage("review",r.projectId),"Review 열기",true),
+     captures.length?node("ul","compact-list",captures.map(c=>node("li","compact-item",node("p","note-body",c.body),node("div","row",meta(date(c.created_at)),badge(c.converted_to_change_card_at?"Decision 전환됨":"원문 보존됨"))))):empty("아직 Capture가 없습니다.","지금 프로젝트에서 생긴 일을 기록해 보세요.")),
+   rowHead("Project context · optional","필요할 때만 맥락을 정리하세요","문제와 가설을 필수 단계로 만들지 않습니다. 필요할 때만 보완하세요."),
+   node("div","workspace-grid",
+     node("section","editor-card",sectionHead("Current problem","현재 문제 정의","누구의 어떤 문제를 해결하려는지 정리합니다."),
+       formAction("saveProblemDefinitionAction",r,[field("currentText","현재 문제",problem?.current_text,{rows:6,max:4000,required:true}),problem?.updated_at&&meta("마지막 저장 "+date(problem.updated_at))],"저장")),
+     node("section","editor-card",sectionHead("Hypotheses","가설","필요한 경우에만 가정을 기록하고 검증 상태를 갱신합니다."),
+       formAction("createHypothesisAction",r,field("statement","가설","",{rows:3,max:2000,required:true}),"가설 추가"),
+       hypotheses.length?node("ul","compact-list",hypotheses.map(h=>node("li","compact-item",node("div","row",node("strong","",h.statement),badge(label(HYPOTHESIS,h.status))),formAction("updateHypothesisStatusAction",r,[hidden("hypothesisId",h.id),selectField("status","검증 상태",Object.entries(HYPOTHESIS),h.status)],"저장",{secondary:true}),meta(date(h.updated_at||h.created_at))))):empty("아직 등록한 가설이 없습니다.","가설은 선택적으로 추가할 수 있습니다."))));
+}
+function review(data,r){
+ const captures=list(data.captures),drafts=list(data.drafts),cards=list(data.cards),hypotheses=list(data.hypotheses),problem=data.problem;
+ const draftsByNote=new Map();for(const d of drafts)if(!draftsByNote.has(d.rough_note_id))draftsByNote.set(d.rough_note_id,d);
+ const retry=captures.filter(c=>!c.converted_to_change_card_at&&(!draftsByNote.has(c.id)||draftsByNote.get(c.id)?.status==="failed"));
+ const candidates=drafts.filter(d=>["generating","generated","editing"].includes(d.status)),pending=cards.filter(c=>["draft","editing"].includes(c.work_status));
+ const renderCandidate=d=>{
+   const capture=captures.find(c=>c.id===d.rough_note_id);
+   if(d.status==="generating")return node("article","ai-card",badge("AI 판단 중","ai"),node("h3","","아직 처리 중입니다."),node("p","muted",capture?.body||"원문이 보존되었습니다."));
+   return node("article","ai-card",sectionHead("AI candidate",text(d.suggested_title)||"검토할 판단 후보","Builder가 제안을 검토하고 공식 Decision으로 확정합니다.",badge("AI Candidate","ai")),
+     capture&&node("div","subpanel",node("p","section-kicker","Source Capture"),node("p","note-body",capture.body)),
+     formAction("finalizeAiCandidateAction",r,[hidden("draftId",d.id),node("div","form-grid-2",selectField("suggestedType","판단 유형",Object.entries(cardTypeLabels),d.suggested_type||"decision_changed"),field("suggestedTitle","제목",d.suggested_title,{max:500,required:true})),field("structuredSummary","요약",d.structured_summary,{rows:4,max:10000,required:true}),node("div","form-grid-2",field("evidence","근거",d.evidence,{rows:4,max:10000}),field("decision","판단",d.decision,{rows:4,max:10000}),field("changeContent","변경",d.change_content,{rows:4,max:10000}),field("nextCheck","다음 확인",d.next_check,{rows:4,max:10000})),
+      node("div","form-grid-3",selectField("problemDefinitionId","문제 정의",[["","연결하지 않음"],...(problem?[ [problem.id,problem.current_text] ]:[])],""),selectField("hypothesisId","가설",[["","연결하지 않음"],...hypotheses.map(h=>[h.id,h.statement])],""),selectField("importance","중요도",[["normal","일반"],["major_turning_point","주요 전환점"]],"normal"))],"수정 후 Decision 확정"));
+ };
+ return node("div","page-stack",projectHeader(data.project,r),rowHead("Review","판단 후보를 확인하세요","AI가 중요하다고 제안한 판단 후보만 검토하고 공식 기록으로 확정합니다.",button(projectPage("workspace",r.projectId),"Capture",true)),optionalStatus(r),
+   !retry.length&&!candidates.length&&!pending.length?empty("검토할 판단 후보가 없습니다.","Capture 또는 External Feedback에서 새로운 판단을 남겨보세요.",button(projectPage("workspace",r.projectId),"Capture 남기기")):null,
+   retry.length?surface("Retry","AI 처리 다시 시도","원문은 보존되어 있습니다. 필요할 때 다시 AI 판단을 요청하세요.",badge(retry.length,"review"),node("div","page-stack",retry.map(c=>node("article","record-card",node("div","record-card-body",badge("원문 보존됨","review"),node("p","note-body",c.body),miniForm("assessExistingCaptureAction",r,{roughNoteId:c.id},"AI 처리 다시 시도")))))):null,
+   candidates.length?surface("Decision candidates","검토할 판단 후보","",badge(candidates.length,"ai"),node("div","page-stack",candidates.map(renderCandidate))):null,
+   pending.length?surface("Recovery","기록 마무리 필요","이미 생성된 Decision의 확정을 완료합니다.",badge(pending.length,"review"),node("div","page-stack",pending.map(c=>node("article","review-card",node("div","row",node("div","",badge(label(cardTypeLabels,c.card_type)),node("h3","",c.title)),miniForm("finalizePendingDecisionAction",r,{changeCardId:c.id},"Decision 확정 마무리",false)))))):null);
+}
+function feedback(data,r){
+ const requests=list(data.requests),feedbacks=list(data.feedbacks),captures=list(data.captures),cards=list(data.cards);
+ const targets=[["project","프로젝트 전체"],...cards.filter(c=>c.work_status==="approved"&&c.visibility_status==="published"&&c.sensitivity_status==="normal").map(c=>["decision:"+c.id,c.title])];
+ return node("div","page-stack",projectHeader(data.project,r),rowHead("External Feedback","외부 관점을 요청하고 내부에서 검토하세요","Scout 응답은 Builder의 내부 검토를 거쳐 필요할 때만 공식 근거로 남깁니다.",button(projectPage("outcomes",r.projectId),"Outcomes",true)),optionalStatus(r),
+   node("section","editor-card",sectionHead("Feedback request","Builder가 확인하고 싶은 질문","공식 Decision이나 프로젝트에 관한 외부 관점을 요청합니다."),
+     formAction("createFeedbackRequestAction",r,[field("title","요청 제목","",{max:160,required:true}),field("question","질문","",{rows:4,max:1600,required:true}),field("context","맥락 · 선택","",{rows:3,max:2500}),selectField("target","연결 대상",targets,"project")],"Feedback Request 만들기")),
+   surface("Feedback inbox","외부 피드백 검토","제출된 응답의 검토 상태와 공개 여부를 직접 관리합니다.",badge(feedbacks.length,"review"),
+     requests.length?node("div","page-stack",requests.map(req=>{
+       const responses=feedbacks.filter(f=>f.feedback_request_id===req.id);
+       return node("article","record-card",node("div","record-card-body",sectionHead("Feedback Request",req.title,req.question,badge(req.status==="open"?"Open":"Closed",req.status==="open"?"success":"neutral")),req.context&&node("p","muted",req.context),
+         node("div","row",meta(date(req.created_at),responses.length+" responses"),miniForm("setFeedbackRequestStatusAction",r,{requestId:req.id,status:req.status==="open"?"closed":"open"},req.status==="open"?"요청 닫기":"요청 다시 열기")),
+         responses.length?node("div","page-stack",responses.map(f=>{
+           const capture=captures.find(c=>c.source_feedback_id===f.id);
+           return node("div","subpanel",node("div","row",badge(label(FEEDBACK,f.review_status),"review"),f.tester_interest&&badge("Tester interest","primary"),badge(f.visibility_status==="public_selected"?"Public selected":"Internal review")),
+             node("p","note-body",f.body),meta(date(f.created_at),f.feedback_type),
+             formAction("setFeedbackReviewStatusAction",r,[hidden("feedbackId",f.id),selectField("reviewStatus","검토 상태",Object.entries(FEEDBACK),f.review_status)],"상태 저장",{secondary:true}),
+             node("div","header-actions",capture?badge("Capture 보존됨","success"):miniForm("captureFeedbackAsEvidenceAction",r,{feedbackId:f.id},"Capture as evidence",false),miniForm("setFeedbackVisibilityAction",r,{feedbackId:f.id,visibility:f.visibility_status==="public_selected"?"internal_review":"public_selected"},f.visibility_status==="public_selected"?"공개에서 내리기":"공개 선택")));
+         })):empty("아직 응답이 없습니다.","외부 응답이 제출되면 이곳에 표시됩니다.")));
+     })):empty("아직 Feedback Request가 없습니다.","질문을 만들어 Scout 관점을 요청하세요.")));
+}
+function outcomes(data,r){
+ const requests=list(data.requests),feedbacks=list(data.feedbacks),captures=list(data.captures),drafts=list(data.drafts),cards=list(data.cards);
+ const open=feedbacks.filter(f=>["new","reviewing"].includes(f.review_status)).length;
+ return node("div","page-stack",projectHeader(data.project,r),rowHead("Feedback outcomes","외부 피드백이 어떤 결과로 이어졌는가","Feedback → Capture → AI Candidate → 공식 Decision의 연결과 결과를 확인합니다.",button(projectPage("feedback",r.projectId),"Feedback",true)),optionalStatus(r),
+  node("div","metric-grid",metric("Unresolved",open,"검토 또는 결정 대기"),metric("Reflected",feedbacks.filter(f=>f.review_status==="reflected").length,"판단에 반영"),metric("Not reflected",feedbacks.filter(f=>f.review_status==="not_reflected").length,"반영하지 않음")),
+  surface("Outcome tracking","Feedback 결과 기록","Builder가 직접 결과를 선택합니다. 연결만으로 반영되었다고 판단하지 않습니다.",badge(feedbacks.length,"primary"),
+   feedbacks.length?node("div","page-stack",feedbacks.map(f=>{
+    const req=requests.find(q=>q.id===f.feedback_request_id),capture=captures.find(c=>c.source_feedback_id===f.id),draft=drafts.find(d=>d.rough_note_id===capture?.id),linked=cards.filter(c=>c.linked_feedback_id===f.id||capture&&c.rough_note_id===capture.id),approved=linked.find(c=>c.work_status==="approved");
+    return node("article","record-card",node("div","record-card-body",sectionHead("External feedback",req?.title||"Feedback",f.body,badge(label(FEEDBACK,f.review_status),f.review_status==="reflected"?"success":"review")),meta(date(f.created_at)),
+      node("div","timeline",node("div","timeline-item",node("strong","","External Feedback"),node("p","",f.body)),node("div","timeline-item",node("strong","",capture?"Captured":"Not captured"),capture&&meta(date(capture.created_at))),draft&&node("div","timeline-item",node("strong","","AI Candidate"),badge(draft.status,"ai")),linked.map(c=>node("div","timeline-item",node("strong","",c.title),badge(c.work_status,c.work_status==="approved"?"success":"review")))),
+      approved&&button(projectPage("decisions",r.projectId),"Approved Decision 보기",true),
+      formAction("setFeedbackOutcomeStatusAction",r,[hidden("feedbackId",f.id),selectField("outcomeStatus","결과",[["reviewing","Reviewing"],["reflected","Reflected"],["not_reflected","Not reflected"]],f.review_status==="new"?"reviewing":f.review_status)],"결과 저장",{secondary:true})));
+   })):empty("아직 외부 피드백이 없습니다.","외부 응답이 들어오면 결과를 관리할 수 있습니다.")));
+}
+
+
+function evidence(data,r){
+ const decisionsRows=list(data.decisions),captures=list(data.captures),sources=list(data.verifiedSources),feedbacks=list(data.feedbacks),requests=list(data.requests);
+ const byCapture=new Map(captures.map(c=>[c.id,c])),bySource=new Map(sources.map(c=>[c.rough_note_id,c])),byFeedback=new Map(feedbacks.map(c=>[c.id,c])),byRequest=new Map(requests.map(c=>[c.id,c]));
+ const invalid=new Set(Array.isArray(data.invalidSourceCaptureIds)?data.invalidSourceCaptureIds:[]);
+ const withCapture=decisionsRows.filter(c=>byCapture.has(c.rough_note_id)).length,withFeedback=decisionsRows.filter(c=>c.linked_feedback_id||byCapture.get(c.rough_note_id)?.source_feedback_id).length,withSource=decisionsRows.filter(c=>bySource.has(c.rough_note_id)).length;
+ return node("div","page-stack",projectHeader(data.project,r),rowHead("Evidence traceability","이 Decision은 무엇을 근거로 만들어졌는가","공식 Decision에서 원본 Capture, External Feedback, 검증 가능한 provider source까지 역추적합니다.",node("div","header-actions",badge(decisionsRows.length+" decisions","success"),badge(withCapture+" captures","primary"),badge(withFeedback+" external feedback","review"),badge(withSource+" provider sources","primary"))),
+  surface("Authority boundary","Builder-only provenance","원본 Capture, Feedback 내부 상태, provider source metadata는 Public Project Map에 추가하지 않습니다.",badge("Private read-side"),node("div","detail-grid",node("div","detail-block",node("span","detail-label","기록된 Evidence"),node("p","detail-value",decisionsRows.filter(c=>text(c.evidence).trim()).length+"개 Decision에 근거 요약이 있습니다.")),node("div","detail-block",node("span","detail-label","Source record"),node("p","detail-value","서버에서 검증된 실제 연결만 provenance로 표시합니다.")))),
+  data.sourceIntegrityIssue&&toast("검증되지 않은 provider source가 있습니다. 검증된 출처로 표시하지 않습니다."),data.sourceReadError&&toast("일부 provenance source를 읽지 못했습니다."),
+  decisionsRows.length?node("div","page-stack",decisionsRows.map((d,i)=>{
+    const capture=byCapture.get(d.rough_note_id),source=bySource.get(d.rough_note_id),feedback=byFeedback.get(d.linked_feedback_id||capture?.source_feedback_id),req=feedback&&byRequest.get(feedback.feedback_request_id),mismatch=d.linked_feedback_id&&capture?.source_feedback_id&&d.linked_feedback_id!==capture.source_feedback_id;
+    return surface("Decision "+(i+1),d.title,d.structured_summary,node("div","header-actions",badge(label(cardTypeLabels,d.card_type)),badge([capture,source,feedback].filter(Boolean).length+" source records","primary"),button(projectPage("decisions",r.projectId),"Decision 보기",true)),
+      mismatch&&toast("Decision과 Capture의 연결된 Feedback이 일치하지 않습니다. 자동 보정하지 않았습니다."),
+      invalid.has(d.rough_note_id)&&toast("이 Capture의 provider source proof를 검증하지 못했습니다."),
+      d.evidence&&node("div","subpanel",node("p","section-kicker","Recorded evidence"),node("strong","","Decision에 기록된 근거 요약"),node("p","note-body",d.evidence)),
+      node("div","timeline",node("div","timeline-item",node("time","","Decision"),node("strong","",d.title),node("p","muted","Builder가 승인한 공식 Decision Record")),capture&&node("div","timeline-item",node("time","","Source Capture · "+date(capture.created_at)),node("strong","","Builder가 보존한 원본 맥락"),node("p","note-body",capture.body)),source&&node("div","timeline-item",node("time","","Verified provider source · "+date(source.observed_at)),node("strong","",source.source_title||source.title),badge(source.provider,"primary"),node("p","note-body",source.source_context||source.context),safeExternal(source.canonical_url||source.url)&&link("button secondary",safeExternal(source.canonical_url||source.url),"원본 출처 ↗")),feedback&&node("div","timeline-item",node("time","","External feedback · "+date(feedback.created_at)),node("strong","",req?.title||"External Feedback"),node("p","note-body",feedback.body))));
+  })):empty("추적할 공식 Decision이 없습니다.","Review에서 Decision을 승인하면 근거 연결을 여기서 확인할 수 있습니다.",button(projectPage("review",r.projectId),"Review 열기")));
+}
+const providers={
+ github:{title:"GitHub",kicker:"Build history",links:"githubLinks",configured:"githubAppConfigured",url:"repositoryUrl",placeholder:"https://github.com/owner/repository",add:"addGitHubRepositoryAction",visibility:"setGitHubRepositoryVisibilityAction",remove:"removeGitHubRepositoryAction",begin:"beginGitHubReadConnectionAction",disconnect:"disconnectGitHubReadConnectionAction",read:"activity",capture:"captureGitHubObservationAction",refresh:"Refresh GitHub activity"},
+ notion:{title:"Notion",kicker:"Knowledge context",links:"notionLinks",configured:"notionOAuthConfigured",url:"resourceUrl",placeholder:"https://www.notion.so/Project-knowledge-...",add:"addNotionResourceAction",visibility:"setNotionResourceVisibilityAction",remove:"removeNotionResourceAction",begin:"beginNotionReadConnectionAction",disconnect:"disconnectNotionReadConnectionAction",read:"resource",capture:"captureNotionObservationAction",refresh:"Refresh Notion context"},
+ figma:{title:"Figma",kicker:"Design context",links:"figmaLinks",configured:"figmaOAuthConfigured",url:"resourceUrl",placeholder:"https://www.figma.com/design/...",add:"addFigmaResourceAction",visibility:"setFigmaResourceVisibilityAction",remove:"removeFigmaResourceAction",begin:"beginFigmaReadConnectionAction",disconnect:"disconnectFigmaReadConnectionAction",read:"context",capture:"captureFigmaObservationAction",refresh:"Refresh Figma context"}
+};
+function providerPreview(provider,config,r,resource){
+ const result=node("div","stack"),refresh=node("button","button secondary",config.refresh);refresh.type="button";
+ refresh.addEventListener("click",async()=>{
+  refresh.disabled=true;result.replaceChildren(toast("읽는 중…","success"));
+  try{
+   const response=await fetch("/api/projects/"+r.projectId+"/integrations/"+provider+"/"+config.read+"?linkId="+encodeURIComponent(resource.id),{method:"GET",credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"},redirect:"manual"});
+   if(response.status===401){location.assign("/fast#login");return;}if(!response.ok)throw new Error("unavailable");
+   const payload=await response.json();
+   if(provider==="github"){
+    const rows=list(payload.observations).sort((a,b)=>Number(Boolean(b.triage?.shouldPromote))-Number(Boolean(a.triage?.shouldPromote)));
+    result.replaceChildren(meta(payload.repository,date(payload.observedAt),"preview + AI triage are ephemeral"),payload.triageStatus==="unavailable"?toast("AI 분류를 사용할 수 없습니다. 관찰은 직접 확인할 수 있습니다."):null,
+       rows.length?node("div","stack",rows.map(o=>node("div","subpanel",node("div","row",badge(o.sourceType),o.triage&&badge(o.triage.shouldPromote?"Promote":"Hold",o.triage.shouldPromote?"review":"neutral")),node("strong","",o.title),node("p","note-body",o.summary||o.context),meta(date(o.occurredAt),o.triage?.reason),safeExternal(o.url)&&link("button secondary",safeExternal(o.url),"원본 ↗"),miniForm(config.capture,r,{linkId:resource.id,sourceType:o.sourceType,sourceId:o.sourceId},"Capture as evidence",false)))):empty("읽은 기록이 없습니다.","merged PR과 Release가 여기에 표시됩니다."));
+   }else{
+    const preview=payload.preview||{},items=preview.kind==="database"?list(preview.dataSources):preview.kind==="file"?list(preview.pages):list(preview.node?.children);
+    const previewText=preview.kind==="page"?text(preview.text):preview.kind==="node"?[text(preview.node?.name),...(Array.isArray(preview.node?.text)?preview.node.text:[])].join("\n"):"";
+    result.replaceChildren(node("div","subpanel",node("div","row",node("strong","",payload.title),badge(payload.objectType||payload.resourceType||provider)),meta(date(payload.observedAt),preview.truncated?"일부만 표시":""),previewText&&node("p","note-body",previewText),items.length?node("ul","compact-list",items.map(i=>node("li","compact-item",node("strong","",i.name),meta(i.type)))):null,
+     typeof payload.captureToken==="string"&&miniForm(config.capture,r,{linkId:resource.id,captureToken:payload.captureToken},"Capture as evidence",false)));
+   }
+  }catch{result.replaceChildren(toast(config.title+" 정보를 불러오지 못했습니다. BuildMap 데이터는 변경되지 않았습니다."));}
+  finally{refresh.disabled=false;}
+ });
+ return node("div","stack",node("div","row",node("div","",node("strong","","Read-only "+config.kicker),node("p","section-help","Refresh는 임시 읽기입니다. Builder가 직접 선택한 근거만 Capture로 보존됩니다.")),refresh),result);
+}
+function integrations(data,r){
+ return node("div","page-stack",projectHeader(data.project,r),rowHead("Integrations","프로젝트와 외부 도구를 연결하세요","저장한 URL과 검증된 읽기 권한은 분리됩니다. 외부 서비스에 쓰기 작업을 하지 않습니다."),optionalStatus(r),
+  Object.entries(providers).map(([provider,config])=>{
+   const links=list(data[config.links]),configured=data[config.configured]===true;
+   return surface(config.kicker,config.title+" resources","연결된 외부 자료를 읽고 필요한 기록만 근거로 남깁니다.",badge(links.length+" links","primary"),
+    formAction(config.add,r,[field(config.url,"Resource URL","",{type:"url",required:true,placeholder:config.placeholder}),field("label","표시 이름 · 선택","",{max:120}),selectField("visibility","공개 범위",[["internal","Internal"],["public","Public"]],"internal")],"연결 추가"),
+    !configured&&toast(config.title+" 인증이 아직 설정되지 않았습니다."),
+    links.length?node("div","page-stack",links.map(resource=>{
+      const connected=resource.readConnected===true;
+      return node("article","record-card",node("div","record-card-body",node("div","section-head",node("div","",node("h3","",resource.label),safeExternal(resource.url)?link("",""+safeExternal(resource.url),resource.url):node("p","muted",resource.url),meta(date(resource.created_at))),node("div","header-actions",badge(resource.visibility_status==="public"?"Public":"Internal"),badge(connected?"Read connected":resource.invalidBinding?"Verification needed":"Pointer only",connected?"success":"neutral"))),
+        resource.resourceLabel&&meta(resource.resourceLabel,resource.resourceType,resource.accountLabel),
+        node("div","header-actions",miniForm(config.visibility,r,{linkId:resource.id,visibility:resource.visibility_status==="public"?"internal":"public"},resource.visibility_status==="public"?"내부 전환":"공개 선택"),
+          connected?miniForm(config.disconnect,r,{linkId:resource.id},"Read access 해제"):configured?miniForm(config.begin,r,{linkId:resource.id},"Read access 연결",false):null,
+          !connected&&miniForm(config.remove,r,{linkId:resource.id},"연결 제거")),connected&&providerPreview(provider,config,r,resource)));
+    })):empty("연결된 자료가 없습니다.","외부 자료 URL을 추가하세요."));
+  }));
+}
+const scout=(cls,...children)=>node("div","fast-scout-"+cls,...children);
+const publicCard=(kicker,title,...children)=>scout("sideCard",scout("sectionHead",node("div","",node("p","section-kicker",kicker),node("h2","",title))),children);
+function publicFrame(project,feedbackMode,body){
+ return node("main","fast-scout-shell",scout("frame",scout("topbar",link("fast-scout-brand",feedbackMode?publicHash("public",project.public_slug):"/",node("span","brand-mark","BM"),"BuildMap"),node("span","fast-scout-scoutLabel",feedbackMode?"External Feedback · Scout view":"Public Project Map · Scout view")),
+    scout("projectHeader",scout("projectMeta",badge(label(lifecycleLabels,project.lifecycle_status)||"Public","primary"),node("span","",project.builder_display_name),project.last_activity_at&&node("span","","마지막 변화 "+date(project.last_activity_at))),
+    node("h1","",feedbackMode?"Builder가 외부 관점을 요청한 질문":project.title),node("p","fast-scout-projectLead",feedbackMode?project.title+"에 대한 피드백은 Builder의 내부 검토로 전달됩니다.":project.one_line_description)),body,
+    node("footer","fast-scout-footer","BuildMap · Builder가 선택해 공개한 기록입니다.")));
+}
+function publicProject(data,r){
+ const p=data.project,rows=list(data.decisions),latest=rows.at(-1),points=rows.filter(c=>c.importance==="major_turning_point"),links=list(data.links),current=direction(latest);
+ const details=(name,value)=>value&&scout("detail",node("span","detail-label",name),node("p","",value));
+ const card=c=>node("article","fast-scout-decisionCard",scout("decisionMeta",badge(label(cardTypeLabels,c.card_type)),c.importance==="major_turning_point"&&badge("주요 전환점","review"),meta(date(c.approved_at))),node("h3","",c.title),node("p","fast-scout-summary",c.structured_summary),scout("whyGrid",details("근거",c.evidence),details("판단",c.decision),details("변경",c.change_content),details("다음 확인",c.next_check)));
+ return publicFrame(p,false,[scout("direction",node("p","section-kicker","Current direction"),node("h2","",current||"아직 공개된 Current Direction이 없습니다.")),
+   scout("layout",scout("mapCard",scout("sectionHead",node("div","",node("p","section-kicker","Decision map"),node("h2","","How this project got here"),node("p","section-help","공개된 공식 판단만 오래된 순서부터 이어서 봅니다."))),rows.length?scout("timeline",rows.map(c=>scout("timelineItem"+(c.importance==="major_turning_point"?" fast-scout-turning":""),card(c)))):scout("empty","아직 공개된 Decision이 없습니다.")),
+     scout("sideStack",publicCard("Major turning points","큰 방향 전환",points.length?node("ul","fast-scout-compactList",points.map(c=>node("li","fast-scout-compactItem",c.title))):scout("empty","공개된 주요 전환점이 없습니다.")),
+       publicCard("Open questions","다음에 확인할 것",rows.filter(c=>c.next_check).length?node("ul","fast-scout-compactList",rows.filter(c=>c.next_check).slice(-4).map(c=>node("li","fast-scout-compactItem",c.next_check))):scout("empty","공개된 다음 확인 항목이 없습니다.")),
+       publicCard("Recent changes","최근 변화",rows.length?node("ul","fast-scout-compactList",rows.slice(-4).reverse().map(c=>node("li","fast-scout-compactItem",c.title,date(c.approved_at)))):scout("empty","공개된 최근 변화가 없습니다.")),
+       ...Object.entries(providers).map(([provider,cfg])=>{const items=links.filter(l=>l.link_type===provider&&providerUrl(provider,l.url));return items.length?publicCard(cfg.kicker,cfg.title+" resources",node("ul","fast-scout-compactList",items.map(l=>node("li","fast-scout-compactItem",link("",providerUrl(provider,l.url),l.label||l.url))))):null;}),
+       publicCard("Current need","지금 필요한 것",node("p","",p.current_need_summary||"Builder가 외부 관점을 요청할 수 있습니다."),button(publicHash("public-feedback",r.publicSlug),"External Feedback"))))]);
+}
+function publicFeedback(data,r){
+ const p=data.project,requests=list(data.requests),feedbacks=list(data.feedbacks);
+ const cards=requests.map(req=>{
+   const replies=feedbacks.filter(f=>f.feedback_request_id===req.feedback_request_id);
+   const form=data.signedIn?formAction("submitExternalFeedbackAction",r,[hidden("feedbackRequestId",req.feedback_request_id),field("body","Feedback","",{rows:5,max:4000,required:true}),checkbox("testerInterest","테스트 참여에 관심이 있습니다."),node("p","muted","작성자 이메일·인증 ID는 공개 화면에 노출되지 않습니다.")],"내부 검토로 보내기"):scout("empty","로그인하면 피드백을 남길 수 있습니다.",button("#login?next="+encodeURIComponent("/p/"+r.publicSlug+"/feedback"),"로그인"));
+   const repliesView=replies.length?node("ul","fast-scout-compactList",replies.map(f=>node("li","fast-scout-compactItem",meta(f.author_display,date(f.created_at)),node("p","note-body",f.body)))):scout("empty","아직 Builder가 공개 선택한 응답이 없습니다.");
+   return scout("mapCard",scout("sectionHead",node("div","",node("p","section-kicker","Feedback request"),node("h2","",req.title),node("p","fast-scout-summary",req.question),req.context&&node("p","section-help",req.context)),badge("Open","success")),scout("whyGrid",scout("detail",node("strong","","나의 관점 남기기"),form),scout("detail",node("strong","","Builder가 공개 선택한 응답"),repliesView)));
+ });
+ return publicFrame(p,true,[optionalStatus(r),cards.length?scout("sideStack",cards):scout("mapCard",scout("empty","현재 열려 있는 Feedback Request가 없습니다.")),button(publicHash("public",r.publicSlug),"Public Project Map으로 돌아가기",true)]);
+}
+function loginPage(r){
+ const next=r.query?.get("next"),nextMatch=typeof next==="string"?next.match(/^\/p\/([^/]+)(\/feedback)?$/i):null,safeSlug=nextMatch?decodeSlug(nextMatch[1]):null,safeNext=safeSlug?"/p/"+encodeURIComponent(safeSlug)+(nextMatch[2]||""):"",scoutFlow=Boolean(safeNext);
+ return node("main","public-shell",node("section","public-card narrow",link("public-brand","/",node("span","brand-mark","BM"),"BuildMap"),node("div","auth-title",node("p","eyebrow",scoutFlow?"Scout account":"Builder account"),node("h1","",scoutFlow?"피드백을 남기기 위해 로그인":"다시 판단 흐름으로 돌아가기"),node("p","",scoutFlow?"External Feedback은 로그인 사용자만 작성할 수 있으며 제출 내용은 먼저 Builder 내부 검토로 들어갑니다.":"로그인하거나 새 Builder 계정을 만드세요.")),optionalStatus(r),
+   formAction("signInAction",r,[safeNext&&hidden("next",safeNext),field("email","이메일","",{type:"email",required:true,autocomplete:"email"}),field("password","비밀번호","",{type:"password",min:8,required:true,autocomplete:"current-password"}),node("div","row",submit("로그인",false,"signInAction"),submit("회원가입",true,"signUpAction"))],null)));
+}
+
+let currentController;
+let sequence=0;
+const routeSegments={project:"",decisions:"/decisions",workspace:"/workspace",review:"/workspace/review",evidence:"/evidence",feedback:"/feedback",outcomes:"/feedback/outcomes",integrations:"/integrations"};
+function parseRoute(){
+ const [raw,queryRaw]= (location.hash.slice(1)||"dashboard").split("?");
+ const query=new URLSearchParams(queryRaw||"");
+ if(["dashboard","projects","login"].includes(raw))return {page:raw,query};
+ const match=/^([a-z-]+)\/([^/]+)$/i.exec(raw);
+ if(!match)return null;
+ const page=match[1],key=match[2];
+ if(Object.hasOwn(routeSegments,page)&&id(key))return {page,projectId:key,query};
+ if(["public","public-feedback"].includes(page)&&decodeSlug(key))return {page,publicSlug:decodeSlug(key),query};
+ return null;
+}
+function statusView(message,detail,action){
+  return node("main","public-shell",node("section","public-card narrow stack",link("public-brand","#dashboard",node("span","brand-mark","BM"),"BuildMap"),node("h1","",message),node("p","muted",detail),action));
+}
+function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));}
+function safeError(status,route) {
+  const original=route?.projectId?projectHref(route.projectId)+(route.page==="decisions"?"/decisions":""):route?.page==="projects"?"/projects":"/dashboard";
+  const actions=node("div","header-actions",button("#dashboard","Dashboard",true),button(original,"기존 화면 열기",true));
+  if(status===403||status===404)return statusView("페이지를 열 수 없습니다.","접근 권한이 없거나 프로젝트를 찾을 수 없습니다.",actions);
+  const retry=node("button","button","다시 시도");retry.type="button";retry.addEventListener("click",render);
+  actions.prepend(retry);
+  return statusView("불러오지 못했습니다.","잠시 후 다시 시도하거나 기존 화면을 이용해 주세요.",actions);
+}
+async function render(){
+  const route=parseRoute(), number=++sequence;
+  currentController?.abort();
+  if(!route){replaceView(safeError(404,null));return;}
+  if(route.page==="login"){replaceView(loginPage(route));document.title="Login · BuildMap";return;}
+  currentController=new AbortController();
+  const controller=currentController;
+  replaceView(statusView("불러오는 중…","BuildMap · 읽기 전용"),true);
+  try{
+    const response=await fetch("/api/__migration-read/"+route.page+(route.projectId?"/"+route.projectId:route.publicSlug?"/"+encodeURIComponent(route.publicSlug):""),{method:"GET",credentials:"same-origin",cache:"no-store",redirect:"manual",signal:controller.signal,headers:{"Accept":"application/json"}});
+    if(number!==sequence)return;
+    if(response.status===401){location.replace("/login");return;}
+    if(!response.ok){replaceView(safeError(response.status,route));return;}
+    const data=await response.json();
+    if(number!==sequence)return;
+    if(!data||typeof data!=="object"||Array.isArray(data))throw new Error("invalid");
+    const project=route.projectId?data.project:null;
+    if(route.projectId&&(!project||id(project.id)!==route.projectId)){replaceView(safeError(404,route));return;}
+    const renderer={dashboard,projects,project:overview,decisions,workspace,review,evidence,feedback,outcomes,integrations,public:publicProject,"public-feedback":publicFeedback}[route.page];
+    if(route.publicSlug){if(!data.project||data.project.public_slug!==route.publicSlug){replaceView(safeError(404,route));return;}replaceView(renderer(data,route));}
+    else {const content=renderer(data,route);replaceView(shell(route,data.builderName,project,content));}
+    document.title=(project?text(project.title):route.publicSlug?text(data.project.title):route.page==="projects"?"Projects":"Dashboard")+" · BuildMap";
+    window.scrollTo(0,0);
+  }catch(error){if(number===sequence&&error?.name!=="AbortError")replaceView(safeError(500,route));}
+}
+window.addEventListener("hashchange",render);
+window.addEventListener("pagehide",()=>{currentController?.abort();++sequence;replaceView(statusView("불러오는 중…","BuildMap · 읽기 전용"),true);});
+window.addEventListener("pageshow",event=>{if(event.persisted)render();});
+render();

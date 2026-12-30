@@ -1,9 +1,10 @@
 import {runWithContext,ActionRedirect,configOk,type RuntimeEnv} from "./runtime/context.ts";
 import {actions,actionNames} from "./generated/actions-registry.ts";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const slug=/^[a-z0-9][a-z0-9-]{0,159}$/i;
+const slug=/^[a-z0-9가-힣][a-z0-9가-힣_-]{0,200}$/i;
 const common={"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow","Vary":"Cookie"};
 const routePrefix="/api/__migration-action/";
+const providerActions=new Set(["beginFigmaReadConnectionAction","disconnectFigmaReadConnectionAction","captureFigmaObservationAction","beginGitHubReadConnectionAction","disconnectGitHubReadConnectionAction","captureGitHubObservationAction","beginNotionReadConnectionAction","disconnectNotionReadConnectionAction","captureNotionObservationAction"]);
 const publicActions=new Set(["signInAction","signUpAction","signOutAction"]);
 const externalRedirects:Record<string,string[]>={beginFigmaReadConnectionAction:["https://www.figma.com"],beginNotionReadConnectionAction:["https://api.notion.com"],beginGitHubReadConnectionAction:["https://github.com"]};
 const json=(status:number,data:unknown,headers=new Headers(common))=>new Response(JSON.stringify(data),{status,headers});
@@ -15,6 +16,8 @@ export {actionNames};
 export function makeActionHandler(env:RuntimeEnv){if(!configOk(env))throw new Error('Invalid app adapter config');return async(request:Request)=>{
  const u=new URL(request.url);if(request.method!=='POST'||u.origin!==env.origin||request.headers.get('Origin')!==env.origin||request.headers.get('Sec-Fetch-Site')==='cross-site')return json(403,{error:'FORBIDDEN'});
  if(!u.pathname.startsWith(routePrefix)||u.search)return json(404,{error:'NOT_FOUND'});const name=u.pathname.slice(routePrefix.length);if(!Object.hasOwn(actions,name))return json(404,{error:'NOT_FOUND'});const action=actions[name as keyof typeof actions];
+ if(!env.fixtureLoopback&&!env.writeEnabled)return json(503,{error:"WRITE_CUTOVER_PENDING"});
+ if(!env.fixtureLoopback&&providerActions.has(name)&&!env.providerActionsEnabled)return json(503,{error:"PROVIDER_CUTOVER_PENDING"});
  const body=await boundedJson(request);if(!object(body)||!object(body.fields)||Object.keys(body.fields).length>80||Object.keys(body).some(k=>!['projectId','publicSlug','fields'].includes(k)))return json(400,{error:'INVALID_INPUT'});
  const fields=new FormData();for(const [key,value] of Object.entries(body.fields)){if(!/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(key)||typeof value!=='string'||value.length>25000)return json(400,{error:'INVALID_INPUT'});fields.set(key,value);}
  if(action.scope==='project'&&(typeof body.projectId!=='string'||!uuid.test(body.projectId)))return json(400,{error:'INVALID_PROJECT'});if(action.scope==='public'&&(typeof body.publicSlug!=='string'||!slug.test(body.publicSlug)))return json(400,{error:'INVALID_SLUG'});

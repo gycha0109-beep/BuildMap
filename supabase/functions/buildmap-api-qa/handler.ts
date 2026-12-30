@@ -10,7 +10,7 @@ import {NextRequest} from "./runtime/next-server.ts";
 import {createClient,runWithContext,type ContextEnv,type Client} from "./runtime/context.ts";
 import {parseCookieHeader,serializeCookieHeader} from "@supabase/ssr";
 
-type Env=ContextEnv & {origin:string;providerRoutesEnabled?:boolean};
+type Env=ContextEnv & {origin:string;providerRoutesEnabled?:boolean;authConfirmationEnabled?:boolean};
 type Dependencies={makeClient?:(request:Request)=>Client};
 const prefix="/buildmap-api-qa";
 const projectPattern=/^\/api\/projects\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/integrations\/(figma\/context|github\/activity|notion\/resource)$/i;
@@ -38,6 +38,7 @@ export function makeApiHandler(env:Env,deps:Dependencies={}){
   const project=projectPattern.exec(route);
   const callback=routeMap.get(route);
   if(!project&&!callback)return fail(404,"NOT_FOUND");
+  if(route==="/auth/confirm"&&!env.authConfirmationEnabled)return fail(503,"AUTH_CUTOVER_PENDING");
   if(route!=="/auth/confirm"&&!env.providerRoutesEnabled)return fail(503,"PROVIDER_CUTOVER_PENDING");
   if(project&&incoming.headers.get("Sec-Fetch-Site")==="cross-site")return fail(403,"FORBIDDEN");
   const rawCookie=incoming.headers.get("Cookie")??"";

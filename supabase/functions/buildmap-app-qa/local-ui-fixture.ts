@@ -1,0 +1,9 @@
+import {makeActionHandler} from "./action-handler.ts";
+import {makeReadHandler} from "./read-handler.ts";
+import {api,publicKey,bridge} from "./runtime/local-fixture-auth.ts";
+const origin='http://127.0.0.1:55466';const env={url:api,publicKey,origin,fixtureLoopback:true};
+const action=makeActionHandler(env),read=makeReadHandler(env);
+const assets:Record<string,[string,string]>={"/fast":["scripts/fast-shell-expanded/index.html","text/html"],"/__buildmap-fast.js":["scripts/fast-shell-expanded/app.js","text/javascript"],"/__buildmap-fast.css":["scripts/fast-shell-expanded/styles.css","text/css"],"/__buildmap-static-home.css":["app/globals.css","text/css"]};
+const security={"Cache-Control":"no-store","Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff"};
+Deno.serve({hostname:'127.0.0.1',port:55465,onListen:()=>{}},bridge);
+Deno.serve({hostname:'127.0.0.1',port:55466,onListen:()=>console.log('Isolated UI running at http://127.0.0.1:55466/fast#login')},async req=>{const u=new URL(req.url);if(u.pathname.startsWith('/api/__migration-action/'))return action(req);if(u.pathname.startsWith('/api/__migration-read/'))return read(req);if(u.pathname.startsWith('/api/'))return new Response(JSON.stringify({error:{code:'PROVIDER_CUTOVER_PENDING'}}),{status:503,headers:{'Content-Type':'application/json',...security}});if(u.pathname==='/'||u.pathname==='/login'||u.pathname==='/dashboard'||u.pathname==='/projects'){const dest=u.pathname==='/'?'dashboard':u.pathname.slice(1);return Response.redirect(`${origin}/fast#${dest}${u.search}`,303);}const file=assets[u.pathname];if(file)return new Response(await Deno.readFile(file[0]),{headers:{...security,'Content-Type':file[1]+';charset=utf-8'}});return new Response('Not found',{status:404,headers:security});});
