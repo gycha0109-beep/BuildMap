@@ -1,5 +1,6 @@
 import fs from "node:fs";import path from "node:path";import assert from "node:assert/strict";
-const output=path.resolve(".cloudflare/cutover-read-qa"),assets=path.join(output,"assets"),edge=path.join(output,"edge");
+const providerStage=process.env.BUILDMAP_PREPARE_PROVIDER_STAGE==="1";
+const output=path.resolve(providerStage?".cloudflare/cutover-provider-stage":".cloudflare/cutover-read-qa"),assets=path.join(output,"assets"),edge=path.join(output,"edge");
 const orig=path.resolve("..","..","..","BuildMap-Cloudflare-Complete-20261230","apps","web",".cloudflare","output","v1","workers","default","assets");
 // Stable previous home assets are reused from the independently verified branch.
 // If running elsewhere set the explicit source directory.
@@ -17,6 +18,7 @@ assert.ok(js.includes('location.replace("/login");return;'));
 const old='function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));}';
 assert.ok(js.includes(old));
 js=js.replace(old,'function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));if(!busy){const notice=document.createElement("div");notice.textContent="검수판: 기존 기록 읽기 전용. 저장·승인·외부 연동 기능은 아직 잠겨 있습니다.";notice.setAttribute("role","status");notice.className="alert";root.prepend(notice);for(const f of root.querySelectorAll("form")){for(const x of f.querySelectorAll("input,button,textarea,select"))x.disabled=true;}}}');
+if(providerStage)js=js.replace('for(const f of root.querySelectorAll("form")){for(const x of f.querySelectorAll("input,button,textarea,select"))x.disabled=true;}','for(const f of root.querySelectorAll("form")){if(["beginFigmaReadConnectionAction","beginNotionReadConnectionAction","beginGitHubReadConnectionAction"].some(n=>new URL(f.action).pathname==="/api/__migration-action/"+n))continue;for(const x of f.querySelectorAll("input,button,textarea,select"))x.disabled=true;}');
 js=js.replace('refresh.type="button";','refresh.type="button";refresh.disabled=true;');
 fs.writeFileSync(path.join(assets,"__buildmap-fast.js"),js);
 fs.writeFileSync(path.join(assets,"_headers"),`/*\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-store\n  X-Content-Type-Options: nosniff\n/fast\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'\n  Referrer-Policy: same-origin\n/fast.html\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'\n  Referrer-Policy: same-origin\n`);
@@ -25,5 +27,5 @@ for(const name of ["read-handler.ts","deno.json","deno.lock"])fs.copyFileSync(pa
 fs.mkdirSync(path.join(edge,"runtime"),{recursive:true});fs.copyFileSync(path.join(stage,"runtime/context.ts"),path.join(edge,"runtime/context.ts"));
 fs.cpSync(path.join(stage,"source/lib"),path.join(edge,"source/lib"),{recursive:true});
 fs.copyFileSync("../../supabase/functions/buildmap-app-qa/read-only-index.ts",path.join(edge,"index.ts"));
-const config={name:"buildmap-connected-preview",main:"../../cloudflare-cutover-read-preview.ts",compatibility_date:"2026-12-29",compatibility_flags:["nodejs_compat"],workers_dev:true,minify:true,assets:{directory:"assets",html_handling:"auto-trailing-slash",not_found_handling:"none",run_worker_first:["/api/*","/auth/*","/dashboard","/projects","/projects/*","/p/*","/login","/__migration-*"]},vars:{NEXT_PUBLIC_SUPABASE_URL:url,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:key,BUILDMAP_APP_ORIGIN:origin}};
+const config={name:"buildmap-connected-preview",main:providerStage?"../../cloudflare-cutover-provider-stage.ts":"../../cloudflare-cutover-read-preview.ts",compatibility_date:"2026-12-29",compatibility_flags:["nodejs_compat"],workers_dev:true,minify:true,assets:{directory:"assets",html_handling:"auto-trailing-slash",not_found_handling:"none",run_worker_first:["/api/*","/auth/*","/dashboard","/projects","/projects/*","/p/*","/login","/__migration-*"]},vars:{NEXT_PUBLIC_SUPABASE_URL:url,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:key,BUILDMAP_APP_ORIGIN:origin}};
 fs.writeFileSync(path.join(output,"wrangler.json"),JSON.stringify(config,null,2));console.log("Full read-only QA staged, no provider or write routes.");

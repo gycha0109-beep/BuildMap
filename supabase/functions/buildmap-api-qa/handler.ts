@@ -71,7 +71,8 @@ export function makeApiHandler(env:Env,deps:Dependencies={}){
     // Existing GitHub setup is the sole external redirect (OAuth authorization).
     if(target.origin!==origin&&!(route==="/api/integrations/github/setup"&&target.origin==="https://github.com"&&target.pathname==="/login/oauth/authorize"))return fail(502,"INVALID_REDIRECT");
    }
-   return new Response(result.body,{status:result.status,headers:responseHeaders});
+   const status=location&&callback&&result.status===307?303:result.status;
+   return new Response(result.body,{status,headers:responseHeaders});
   }catch{return fail(502,"REQUEST_FAILED");}
  };
 }

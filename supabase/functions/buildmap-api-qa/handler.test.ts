@@ -95,7 +95,7 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
   assert.equal((await run(request("/api/unknown"))).status,404);
   assert.equal((await run(request("/auth/confirm","", {Origin:"https://wrong.invalid"}))).status,403);
   const confirm=await run(request("/auth/confirm?token_hash=fixture-hash&type=signup",""));
-  assert.equal(confirm.status,307);assert.equal(confirm.headers.get("Location"),env.origin+"/dashboard");assert.equal(otpCalls,1);
+  assert.equal(confirm.status,303);assert.equal(confirm.headers.get("Location"),env.origin+"/dashboard");assert.equal(otpCalls,1);
   const callback="/api/integrations/figma/callback?code=fixture-code&state="+encodeURIComponent(state);
   const session="buildmap_figma_oauth_session="+auth.sessionCookie;
   const invalid=await run(request(callback,"sb-fixture-auth-token=owner"));
@@ -116,7 +116,7 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
   badProof=true;assert.equal((await run(request(read))).status,409);assert.equal(providerCalls.length,4);
   assert.equal((await run(request(read,"sb-fixture-auth-token=owner",{"Sec-Fetch-Site":"cross-site"}))).status,403);
   for(const route of ["/api/integrations/github/callback","/api/integrations/github/setup","/api/integrations/notion/callback"]){
-   const result=await run(request(route));assert.equal(result.status,307);assert.equal(new URL(result.headers.get("Location")!).origin,env.origin);
+   const result=await run(request(route));assert.equal(result.status,303);assert.equal(new URL(result.headers.get("Location")!).origin,env.origin);
   }
   for(const suffix of ["github/activity","notion/resource"]){
    const result=await run(request("/api/projects/"+project+"/integrations/"+suffix+"?linkId="+link,""));assert.equal(result.status,401);

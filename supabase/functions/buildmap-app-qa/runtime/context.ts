@@ -1,6 +1,6 @@
 import {AsyncLocalStorage} from "node:async_hooks";
 import {createServerClient,parseCookieHeader,serializeCookieHeader,type CookieOptions} from "@supabase/ssr";
-export type RuntimeEnv={url:string;publicKey:string;origin:string;fixtureLoopback?:boolean;writeEnabled?:boolean;providerActionsEnabled?:boolean;aiEnabled?:boolean};
+export type RuntimeEnv={url:string;publicKey:string;origin:string;fixtureLoopback?:boolean;writeEnabled?:boolean;providerActionsEnabled?:boolean;providerStageOnly?:boolean;aiEnabled?:boolean};
 type Client=ReturnType<typeof createServerClient>;
 type Context={client:Client;headers:Headers;jar:Map<string,string>;revalidated:Set<string>;env:RuntimeEnv};
 const storage=new AsyncLocalStorage<Context>();
