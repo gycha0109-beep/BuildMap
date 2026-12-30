@@ -1,3 +1,4 @@
+import { providerV2Mode } from "@/lib/provider-cutover/v2";
 import { Buffer } from "node:buffer";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { BoundedNotionPreview } from "@/lib/notion/api";
@@ -38,8 +39,8 @@ export type NotionCaptureSourceProofInput = {
   captureBody: string;
 };
 
-function proofSecret() {
-  const value = process.env.NOTION_OAUTH_STATE_SECRET?.trim();
+function proofSecret(version = providerV2Mode() === "legacy" ? 1 : 2) {
+  const value = (version === 2 ? process.env.NOTION_OAUTH_STATE_SECRET_V2 : process.env.NOTION_OAUTH_STATE_SECRET)?.trim();
   if (!value || Buffer.byteLength(value, "utf8") < NOTION_PROOF_SECRET_MIN_BYTES) {
     throw new Error(
       `NOTION_OAUTH_STATE_SECRET must contain at least ${NOTION_PROOF_SECRET_MIN_BYTES} bytes of secret material.`,
@@ -49,7 +50,7 @@ function proofSecret() {
 }
 
 export function isNotionCaptureProofConfigured() {
-  const value = process.env.NOTION_OAUTH_STATE_SECRET?.trim();
+  const value = (providerV2Mode() === "legacy" ? process.env.NOTION_OAUTH_STATE_SECRET : process.env.NOTION_OAUTH_STATE_SECRET_V2)?.trim();
   return Boolean(
     value && Buffer.byteLength(value, "utf8") >= NOTION_PROOF_SECRET_MIN_BYTES,
   );
@@ -61,8 +62,8 @@ function secureEqual(left: string, right: string) {
   return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer);
 }
 
-function hmac(value: string) {
-  return createHmac("sha256", proofSecret()).update(value).digest("base64url");
+function hmac(value: string, version = providerV2Mode() === "legacy" ? 1 : 2) {
+  return (version===2?"v2.":"")+createHmac("sha256", proofSecret(version)).update(value).digest("base64url");
 }
 
 function encodeSignedPayload(value: object) {
@@ -71,9 +72,11 @@ function encodeSignedPayload(value: object) {
 }
 
 function decodeSignedPayload<T>(value: string): T | null {
-  const [encoded, signature, extra] = value.split(".");
-  if (!encoded || !signature || extra) return null;
-  if (!secureEqual(hmac(encoded), signature)) return null;
+  const [encoded, signature, extra, fourth] = value.split(".");
+  const version=providerV2Mode() === "legacy" ? 1 : 2;
+  const supplied=version===2&&signature==="v2"&&extra&&!fourth?`v2.${extra}`:version===1&&!extra?signature:null;
+  if (!encoded || !supplied) return null;
+  try { if (!secureEqual(hmac(encoded,version), supplied)) return null; } catch { return null; }
   try {
     return JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as T;
   } catch {
@@ -191,7 +194,7 @@ export function verifyNotionCaptureSourceProof(
   input: NotionCaptureSourceProofInput,
   proof: string,
 ) {
-  return secureEqual(createNotionCaptureSourceProof(input), proof);
+  try { return secureEqual(hmac(captureSourceProofPayload(input),proof.startsWith("v2.")?2:1),proof); } catch { return false; }
 }
 
 export function notionCaptureSourceType(

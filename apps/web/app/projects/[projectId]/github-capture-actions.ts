@@ -1,4 +1,6 @@
 "use server";
+import {verifyGitHubBindingForMode} from "@/lib/provider-cutover/github";
+
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -200,7 +202,7 @@ export async function captureGitHubObservationAction(
 
   const bindingValid =
     binding.data.external_resource_label.toLowerCase() === repository.fullName.toLowerCase() &&
-    verifyGitHubBindingProof(
+    await verifyGitHubBindingForMode(supabase,
       {
         projectLinkId: linkId,
         installationId: binding.data.external_connection_id,

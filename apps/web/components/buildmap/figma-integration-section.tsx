@@ -1,3 +1,4 @@
+import {providerV2Mode,isActiveProviderV2} from "@/lib/provider-cutover/v2";
 import { FigmaContextPreview } from "@/components/buildmap/figma-context-preview";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/buildmap/presentation";
@@ -91,6 +92,7 @@ export async function FigmaIntegrationSection({ projectId }: { projectId: string
       }
     }
 
+    if(providerV2Mode()!=="legacy") proofValid=await isActiveProviderV2(supabase,binding.project_link_id,"figma");
     if (proofValid) {
       validFigmaBindings.set(binding.project_link_id, binding);
     } else if (figmaOAuthConfigured) {

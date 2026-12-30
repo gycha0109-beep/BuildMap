@@ -1,3 +1,5 @@
+import {preflightProviderV2} from "../../../../../lib/provider-cutover/integrations.ts";
+import { providerV2Mode, stageVerifiedProviderV2 } from "../../../../../lib/provider-cutover/v2.ts";
 import { NextRequest, NextResponse } from "../../../../../../runtime/next-server.ts";
 import { ensureBuilderContext } from "../../../../../lib/buildmap/account.ts";
 import {
@@ -33,6 +35,8 @@ async function bestEffortRevoke(accessToken: string | null) {
 }
 
 export async function GET(request: NextRequest) {
+  const migrationMode=providerV2Mode();
+  if (migrationMode === "active") return appRedirect(request,"/dashboard?error=notion-oauth-config-invalid");
   if (!isNotionOAuthConfigured()) {
     return appRedirect(request, "/dashboard?error=notion-oauth-not-configured");
   }
@@ -95,8 +99,8 @@ export async function GET(request: NextRequest) {
 
   let previousAccessToken: string | null = null;
   let previousBotId: string | null = null;
-  const previous = await loadNotionCredential(supabase, state.linkId);
-  if (previous.credential) {
+  const previous = migrationMode === "legacy" ? await loadNotionCredential(supabase, state.linkId) : null;
+  if (previous?.credential) {
     previousBotId = previous.credential.botId;
     try {
       previousAccessToken = openNotionCredential(
@@ -112,15 +116,24 @@ export async function GET(request: NextRequest) {
 
   let issuedAccessToken: string | null = null;
   try {
+    if(migrationMode==="staged")await preflightProviderV2(supabase,state.linkId,"notion");
     const tokenSet = await exchangeNotionAuthorizationCode(code);
     issuedAccessToken = tokenSet.accessToken;
 
     const verified = await verifyNotionProjectResource(tokenSet.accessToken, resource.resourceId);
     if (!verified) {
-      await bestEffortRevoke(tokenSet.accessToken);
+      if (migrationMode === "legacy") await bestEffortRevoke(tokenSet.accessToken);
       return appRedirect(request, `${integrationPath}?error=notion-resource-not-authorized`);
     }
 
+    if (migrationMode === "staged") {
+      const staged=await stageVerifiedProviderV2(supabase,state.linkId,{
+        provider:"notion",providerSubject:tokenSet.botId,workspaceId:tokenSet.workspaceId,authorizerUserId:tokenSet.authorizerUserId,
+        resourceId:verified.id,resourceType:verified.type,pointerUrl:link.data.url,
+        accessToken:tokenSet.accessToken,refreshToken:tokenSet.refreshToken,accessTokenExpiresAt:null,
+      });
+      return appRedirect(request,`${integrationPath}?updated=notion-v2-staged&linkId=${encodeURIComponent(state.linkId)}&generationId=${encodeURIComponent(staged.generationId)}`);
+    }
     const bindingProof = createNotionBindingProof({
       projectLinkId: state.linkId,
       botId: tokenSet.botId,
@@ -159,7 +172,7 @@ export async function GET(request: NextRequest) {
         ? (saved.data as Record<string, unknown>)
         : null;
     if (saved.error || savedRow?.ok !== true) {
-      await bestEffortRevoke(tokenSet.accessToken);
+      if (migrationMode === "legacy") await bestEffortRevoke(tokenSet.accessToken);
       return appRedirect(request, `${integrationPath}?error=notion-binding-save`);
     }
 
@@ -175,7 +188,7 @@ export async function GET(request: NextRequest) {
     issuedAccessToken = null;
     return appRedirect(request, `${integrationPath}?updated=notion-read-connected`);
   } catch (error) {
-    await bestEffortRevoke(issuedAccessToken);
+    if (migrationMode === "legacy") await bestEffortRevoke(issuedAccessToken);
     if (error instanceof UnsupportedNotionResourceError) {
       return appRedirect(request, `${integrationPath}?error=notion-resource-type-unsupported`);
     }

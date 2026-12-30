@@ -1,4 +1,6 @@
 "use server";
+import { providerV2Mode } from "@/lib/provider-cutover/v2";
+import { activateExistingProviderV2, preflightProviderV2 } from "@/lib/provider-cutover/integrations";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -73,7 +75,18 @@ export async function beginNotionReadConnectionAction(
     redirect(integrationsPath(projectId, { error: "notion-oauth-not-configured" }));
   }
 
-  const { user } = await ownedNotionLink(projectId, linkId);
+  const { supabase, user } = await ownedNotionLink(projectId, linkId);
+  const mode=providerV2Mode();
+  if(mode!=="legacy"){
+    if(mode!=="staged") redirect(integrationsPath(projectId,{error:"notion-oauth-config-invalid"}));
+    const generationId=String(formData.get("generationId")??"").trim();
+    if(generationId){
+      try{await activateExistingProviderV2(supabase,linkId,"notion",generationId);}catch{redirect(integrationsPath(projectId,{error:"notion-binding-save"}));}
+      revalidatePath(`/projects/${projectId}/integrations`);
+      redirect(integrationsPath(projectId,{updated:"notion-v2-activated"}));
+    }
+    try{await preflightProviderV2(supabase,linkId,"notion");}catch{redirect(integrationsPath(projectId,{error:"notion-binding-save"}));}
+  }
   redirect(
     createNotionAuthorization({
       projectId,
@@ -92,6 +105,7 @@ export async function disconnectNotionReadConnectionAction(
     redirect(integrationsPath(projectId, { error: "notion-read-link-invalid" }));
   }
 
+  if(providerV2Mode()!=="legacy") redirect(integrationsPath(projectId,{error:"notion-read-disconnect"}));
   const { supabase } = await ownedNotionLink(projectId, linkId);
   let accessTokenForRevocation: string | null = null;
 

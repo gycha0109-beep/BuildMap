@@ -1,3 +1,6 @@
+import {providerV2Mode,isActiveProviderV2} from "@/lib/provider-cutover/v2";
+import {beginFigmaReadConnectionAction} from "../figma-integration-actions";
+import {verifyGitHubBindingForMode} from "@/lib/provider-cutover/github";
 import { FigmaIntegrationNotice } from "@/components/buildmap/figma-integration-notice";
 import { FigmaIntegrationSection } from "@/components/buildmap/figma-integration-section";
 import { GitHubActivityPreview } from "@/components/buildmap/github-activity-preview";
@@ -133,7 +136,7 @@ export default async function ProjectIntegrationsPage({
   searchParams,
 }: {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<{ error?: string; updated?: string }>;
+  searchParams: Promise<{ error?: string; updated?: string; linkId?: string; generationId?: string }>;
 }) {
   const { projectId } = await params;
   const query = await searchParams;
@@ -199,7 +202,7 @@ export default async function ProjectIntegrationsPage({
       const valid =
         Boolean(repository) &&
         binding.external_resource_label.toLowerCase() === repository?.fullName.toLowerCase() &&
-        verifyGitHubBindingProof(
+        await verifyGitHubBindingForMode(supabase,
           {
             projectLinkId: binding.project_link_id,
             installationId: binding.external_connection_id,
@@ -244,6 +247,7 @@ export default async function ProjectIntegrationsPage({
       }
     }
 
+    if(providerV2Mode()!=="legacy") proofValid=await isActiveProviderV2(supabase,binding.project_link_id,"notion");
     if (proofValid) {
       validNotionBindings.set(binding.project_link_id, binding);
     } else if (notionOAuthConfigured) {
@@ -286,6 +290,17 @@ export default async function ProjectIntegrationsPage({
       {query.updated && successMessages[query.updated] ? (
         <div className="alert success">{successMessages[query.updated]}</div>
       ) : null}
+      {providerV2Mode()==="staged"&&(query.updated==="figma-v2-staged"||query.updated==="notion-v2-staged")&&typeof query.linkId==="string"&&typeof query.generationId==="string" ? (
+        <div className="alert">
+          <p>New authorization staged. Verify the same resource again and activate the separate credential. Existing authorization records remain unchanged.</p>
+          <form action={(query.updated==="figma-v2-staged"?beginFigmaReadConnectionAction:beginNotionReadConnectionAction).bind(null,projectId)}>
+            <input name="linkId" type="hidden" value={query.linkId}/>
+            <input name="generationId" type="hidden" value={query.generationId}/>
+            <button type="submit" className="button">Verify and activate new authorization</button>
+          </form>
+        </div>
+      ):null}
+      {query.updated&&["figma-v2-activated","notion-v2-activated","github-v2-verified"].includes(query.updated)?<div className="alert success">New authorization verified. Original binding preserved; deployment activation pending.</div>:null}
       <FigmaIntegrationNotice />
       <div className="alert">
         상단 provider 숫자는 저장된 pointer 수입니다. Pointer 존재 여부와 OAuth/App read access 연결 상태는 별도이며, 실제 read authorization은 각 provider 카드의 `Read connected` 또는 `Connect ... read access` 상태로 확인합니다.

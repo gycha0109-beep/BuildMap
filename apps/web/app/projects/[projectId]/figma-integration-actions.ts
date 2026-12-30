@@ -1,4 +1,6 @@
 "use server";
+import { providerV2Mode } from "@/lib/provider-cutover/v2";
+import { activateExistingProviderV2, preflightProviderV2 } from "@/lib/provider-cutover/integrations";
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -63,7 +65,18 @@ export async function beginFigmaReadConnectionAction(projectId: string, formData
     redirect(integrationsPath(projectId, { error: "figma-oauth-not-configured" }));
   }
 
-  const { user } = await ownedFigmaLink(projectId, linkId);
+  const { supabase, user } = await ownedFigmaLink(projectId, linkId);
+  const mode=providerV2Mode();
+  if(mode!=="legacy"){
+    if(mode!=="staged") redirect(integrationsPath(projectId,{error:"figma-oauth-config-invalid"}));
+    const generationId=String(formData.get("generationId")??"").trim();
+    if(generationId){
+      try{await activateExistingProviderV2(supabase,linkId,"figma",generationId);}catch{redirect(integrationsPath(projectId,{error:"figma-binding-save"}));}
+      revalidatePath(`/projects/${projectId}/integrations`);
+      redirect(integrationsPath(projectId,{updated:"figma-v2-activated"}));
+    }
+    try{await preflightProviderV2(supabase,linkId,"figma");}catch{redirect(integrationsPath(projectId,{error:"figma-binding-save"}));}
+  }
   const authorization = createFigmaAuthorization({ projectId, linkId, userId: user.id });
   const cookieStore = await cookies();
   cookieStore.set(FIGMA_OAUTH_SESSION_COOKIE, authorization.sessionCookie, {
@@ -82,6 +95,7 @@ export async function disconnectFigmaReadConnectionAction(projectId: string, for
     redirect(integrationsPath(projectId, { error: "figma-read-link-invalid" }));
   }
 
+  if(providerV2Mode()!=="legacy") redirect(integrationsPath(projectId,{error:"figma-read-disconnect"}));
   const { supabase } = await ownedFigmaLink(projectId, linkId);
   const localDisconnect = await disconnectStoredFigmaAuthorization(supabase, linkId);
   if (!localDisconnect.disconnected) {

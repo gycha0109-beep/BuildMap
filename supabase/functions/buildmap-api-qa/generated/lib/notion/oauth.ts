@@ -1,3 +1,4 @@
+import { providerV2Mode } from "../provider-cutover/v2.ts";
 import { Buffer } from "node:buffer";
 import {
   createCipheriv,
@@ -58,8 +59,8 @@ function requiredSecret(name: string) {
   return value;
 }
 
-function encryptionKey() {
-  const encoded = requiredEnv("NOTION_CREDENTIAL_ENCRYPTION_KEY");
+function encryptionKey(suffix = "") {
+  const encoded = requiredEnv("NOTION_CREDENTIAL_ENCRYPTION_KEY"+suffix);
   const key = Buffer.from(encoded, "base64");
   if (key.length !== 32) {
     throw new Error("NOTION_CREDENTIAL_ENCRYPTION_KEY must be a base64-encoded 32-byte key.");
@@ -67,29 +68,26 @@ function encryptionKey() {
   return key;
 }
 
-export function isNotionOAuthConfigured() {
-  const redirectConfigured =
-    Boolean(process.env.NOTION_REDIRECT_URI?.trim()) || Boolean(process.env.NEXT_PUBLIC_SITE_URL?.trim());
-  return (
-    redirectConfigured &&
-    [
-      "NOTION_CLIENT_ID",
-      "NOTION_CLIENT_SECRET",
-      "NOTION_OAUTH_STATE_SECRET",
-      "NOTION_CREDENTIAL_ENCRYPTION_KEY",
-    ].every((name) => Boolean(process.env[name]?.trim()))
-  );
+function deploymentSuffix() {
+  if (providerV2Mode() === "legacy") return "";
+  if (process.env.NOTION_V2_APP_CONFIRMED !== "1") throw Error("Separate provider app continuity not confirmed.");
+  if (process.env.NOTION_CLIENT_ID && process.env.NOTION_CLIENT_ID === process.env.NOTION_CLIENT_ID_V2) throw Error("V2 must use a separate provider app.");
+  return "_V2";
 }
-
+export function isNotionOAuthConfigured() {
+  try { getNotionOAuthConfig(); return true; } catch { return false; }
+}
 export function getNotionOAuthConfig(): NotionOAuthConfig {
+  const suffix=deploymentSuffix();
+  if (suffix) requiredEnv("NOTION_CREDENTIAL_PROOF_KEY_V2");
   return {
-    clientId: requiredEnv("NOTION_CLIENT_ID"),
-    clientSecret: requiredEnv("NOTION_CLIENT_SECRET"),
-    stateSecret: requiredSecret("NOTION_OAUTH_STATE_SECRET"),
-    encryptionKey: encryptionKey(),
-    redirectUri:
-      process.env.NOTION_REDIRECT_URI?.trim() ||
-      `${siteUrl()}/api/integrations/notion/callback`,
+    clientId: requiredEnv("NOTION_CLIENT_ID"+suffix),
+    clientSecret: requiredEnv("NOTION_CLIENT_SECRET"+suffix),
+    stateSecret: requiredSecret("NOTION_OAUTH_STATE_SECRET"+suffix),
+    encryptionKey: encryptionKey(suffix),
+    redirectUri: suffix
+      ? requiredEnv("NOTION_REDIRECT_URI_V2")
+      : (process.env.NOTION_REDIRECT_URI?.trim() || `${siteUrl()}/api/integrations/notion/callback`),
   };
 }
 
@@ -176,6 +174,7 @@ export function sealNotionCredential(
   kind: "access" | "refresh",
   token: string,
 ) {
+  if (providerV2Mode() !== "legacy") throw Error("Legacy credential writes disabled.");
   if (!botId || !token) throw new Error("Cannot seal an incomplete Notion credential.");
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", getNotionOAuthConfig().encryptionKey, nonce);
@@ -196,6 +195,7 @@ export function openNotionCredential(
   sealed: string,
   keyVersion: number,
 ) {
+  if (providerV2Mode() !== "legacy") throw Error("Legacy credential reads disabled.");
   if (keyVersion !== NOTION_CREDENTIAL_KEY_VERSION) {
     throw new Error("Unsupported Notion credential encryption key version.");
   }

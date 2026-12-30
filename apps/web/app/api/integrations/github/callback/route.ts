@@ -1,3 +1,5 @@
+import {providerV2Mode} from "@/lib/provider-cutover/v2";
+import {saveVerifiedGitHubV2} from "@/lib/provider-cutover/github";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureBuilderContext } from "@/lib/buildmap/account";
 import {
@@ -27,6 +29,7 @@ function redirectWithClearedCookie(request: NextRequest, path: string) {
 }
 
 export async function GET(request: NextRequest) {
+  if(providerV2Mode()==="active")return redirectWithClearedCookie(request,"/dashboard?error=github-binding-save");
   if (!isGitHubAppConfigured()) {
     return redirectWithClearedCookie(request, "/dashboard?error=github-app-not-configured");
   }
@@ -97,6 +100,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    if(providerV2Mode()!=="legacy"){
+      if(providerV2Mode()!=="staged")return redirectWithClearedCookie(request,`${integrationPath}?error=github-binding-save`);
+      await saveVerifiedGitHubV2(supabase,oauth.linkId,verified);
+      return redirectWithClearedCookie(request,`${integrationPath}?updated=github-v2-verified`);
+    }
     const bindingProof = createGitHubBindingProof({
       projectLinkId: oauth.linkId,
       installationId: verified.installationId,

@@ -1,3 +1,5 @@
+import {preflightProviderV2} from "../../../../../lib/provider-cutover/integrations.ts";
+import { providerV2Mode, stageVerifiedProviderV2 } from "../../../../../lib/provider-cutover/v2.ts";
 import { NextRequest, NextResponse } from "../../../../../../runtime/next-server.ts";
 import { ensureBuilderContext } from "../../../../../lib/buildmap/account.ts";
 import {
@@ -29,6 +31,8 @@ function tokenExpiry(expiresIn: number) {
 }
 
 export async function GET(request: NextRequest) {
+  const migrationMode=providerV2Mode();
+  if (migrationMode === "active") return appRedirect(request,"/dashboard?error=figma-oauth-config-invalid");
   if (!isFigmaOAuthConfigured()) {
     return appRedirect(request, "/dashboard?error=figma-oauth-not-configured");
   }
@@ -96,6 +100,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    if(migrationMode==="staged")await preflightProviderV2(supabase,state.linkId,"figma");
     const tokenSet = await exchangeFigmaAuthorizationCode(code, session.codeVerifier);
     const metadata = await verifyFigmaFileAccess(tokenSet.accessToken, resource.fileKey);
     const observation = await readBoundedFigmaContext({
@@ -107,6 +112,14 @@ export async function GET(request: NextRequest) {
       return appRedirect(request, `${integrationPath}?error=figma-resource-not-authorized`);
     }
 
+    if (migrationMode === "staged") {
+      const staged=await stageVerifiedProviderV2(supabase,state.linkId,{
+        provider:"figma",providerSubject:tokenSet.figmaUserId,workspaceId:null,authorizerUserId:null,
+        resourceId:resource.fileKey,resourceType:observation.resourceType,pointerUrl:link.data.url,
+        accessToken:tokenSet.accessToken,refreshToken:tokenSet.refreshToken,accessTokenExpiresAt:tokenExpiry(tokenSet.expiresIn),
+      });
+      return appRedirect(request,`${integrationPath}?updated=figma-v2-staged&linkId=${encodeURIComponent(state.linkId)}&generationId=${encodeURIComponent(staged.generationId)}`);
+    }
     const bindingProof = createFigmaBindingProof({
       projectLinkId: state.linkId,
       figmaUserId: tokenSet.figmaUserId,

@@ -1,3 +1,5 @@
+import { providerV2Mode } from "../provider-cutover/v2.ts";
+import { readFigmaV2 } from "../provider-cutover/integrations.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   FigmaProviderError,
@@ -165,6 +167,13 @@ export async function readVerifiedFigmaProjectContext(input: {
   projectId: string;
   linkId: string;
 }): Promise<FigmaObservedResource> {
+  if (providerV2Mode() !== "legacy") {
+    if (providerV2Mode() !== "active") throw new FigmaReadBoundaryError("figma_reconnect_required",409,"New authorization activation pending.");
+    try { return await readFigmaV2(input); } catch(error) {
+      if (error instanceof FigmaProviderError) throw mappedProviderError(error);
+      throw new FigmaReadBoundaryError("figma_reconnect_required",409,"New authorization is unavailable or does not match this resource.");
+    }
+  }
   if (!isFigmaOAuthConfigured()) {
     throw new FigmaReadBoundaryError(
       "figma_oauth_not_configured",

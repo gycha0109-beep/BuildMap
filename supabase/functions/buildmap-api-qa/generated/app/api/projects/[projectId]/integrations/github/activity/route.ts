@@ -1,3 +1,4 @@
+import {verifyGitHubBindingForMode} from "../../../../../../../lib/provider-cutover/github.ts";
 import { NextRequest, NextResponse } from "../../../../../../../../runtime/next-server.ts";
 import { ensureBuilderContext } from "../../../../../../../lib/buildmap/account.ts";
 import { isGitHubAppConfigured, verifyGitHubBindingProof } from "../../../../../../../lib/github/app.ts";
@@ -88,7 +89,7 @@ export async function GET(
 
   const labelMatches =
     binding.data.external_resource_label.toLowerCase() === repository.fullName.toLowerCase();
-  const proofValid = verifyGitHubBindingProof(
+  const proofValid = await verifyGitHubBindingForMode(supabase,
     {
       projectLinkId: linkId,
       installationId: binding.data.external_connection_id,

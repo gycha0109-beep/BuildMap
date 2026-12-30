@@ -5,7 +5,7 @@ const write=(dest,content)=>{fs.mkdirSync(path.dirname(dest),{recursive:true});f
 function walk(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(dir,e.name)):[path.join(dir,e.name)]);}
 for(const src of walk(root)){if(fs.statSync(src).isFile())write(path.join(out,path.relative(root,src)),fs.readFileSync(src));}
 const actionFiles=walk(path.join(web,'app')).filter(f=>f.endsWith('actions.ts')).sort();
-const libFiles=['buildmap','figma','github','notion'].flatMap(dir=>walk(path.join(web,'lib',dir)).filter(f=>f.endsWith('.ts')&&!f.endsWith('presentation.ts')));
+const libFiles=['buildmap','figma','github','notion','provider-cutover'].flatMap(dir=>walk(path.join(web,'lib',dir)).filter(f=>f.endsWith('.ts')&&!f.endsWith('presentation.ts')));
 const sourceFiles=[...actionFiles,...libFiles,path.join(web,"lib/cloudflare/migration-read.ts")];const allowed=new Set(sourceFiles.map(f=>path.normalize(f)));
 const rel=(from,to)=>{let r=path.relative(path.dirname(from),to).replaceAll('\\','/');return r.startsWith('.')?r:'./'+r;};
 const runtimeMap={'next/cache':'cache.ts','next/navigation':'navigation.ts','next/headers':'headers.ts','@/lib/supabase/server':'server.ts'};

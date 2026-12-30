@@ -79,6 +79,22 @@ do $$begin
  if public.retire_provider_oauth_v2('00000000-0000-4000-8000-000000000041','figma','00000000-0000-4000-8000-000000000061')->>'ok'<>'true' then raise exception 'retirement failed';end if;
  if public.get_provider_oauth_v2('00000000-0000-4000-8000-000000000041','figma',null,'active')->>'ok'<>'false' then raise exception 'retired credential became readable';end if;
 end$$;
+-- Test resuming or abandoning only an expired new staged generation.
+do $$declare l uuid:='00000000-0000-4000-8000-000000000041';g uuid:='00000000-0000-4000-8000-000000000065';c jsonb;
+begin
+ c:=public.get_provider_v2_continuity(l,'figma');
+ perform public.stage_provider_oauth_v2(g,l,'figma',c->>'fingerprint','fig-user',null,null,'fixture-file','file',repeat('a',43),'v2.synthetic.access.fixture','v2.synthetic.refresh.fixture',now()+interval '1 hour');
+ if public.get_provider_v2_status(l,'figma')->>'generation_id'<>g::text then raise exception 'cannot rediscover staged generation';end if;
+ if public.abandon_expired_provider_v2(l,'figma',g)->>'ok'<>'false' then raise exception 'fresh stage abandoned';end if;
+end$$;
+reset role;
+update private.provider_oauth_credentials_v2 set created_at=now()-interval '31 minutes' where id='00000000-0000-4000-8000-000000000065';
+set role authenticated;
+do $$declare l uuid:='00000000-0000-4000-8000-000000000041';g uuid:='00000000-0000-4000-8000-000000000065';begin
+ if public.get_provider_v2_status(l,'figma')->>'expired'<>'true' then raise exception 'expired status missing';end if;
+ if public.abandon_expired_provider_v2(l,'figma',g)->>'ok'<>'true' then raise exception 'expired stage not abandoned';end if;
+ if public.get_provider_v2_status(l,'figma')->>'status'<>'none' then raise exception 'retired stage still listed';end if;
+end$$;
 reset role;
 do $$declare actual jsonb;expected jsonb;begin
  select snapshot into expected from legacy_snapshot;

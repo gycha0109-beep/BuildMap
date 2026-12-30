@@ -1,3 +1,4 @@
+import {providerV2Mode} from "@/lib/provider-cutover/v2";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureBuilderContext } from "@/lib/buildmap/account";
 import {
@@ -14,6 +15,7 @@ function appRedirect(request: NextRequest, path: string) {
 }
 
 export async function GET(request: NextRequest) {
+  if(providerV2Mode()!=="legacy")return appRedirect(request,"/dashboard?error=github-install-invalid");
   if (!isGitHubAppConfigured()) {
     return appRedirect(request, "/dashboard?error=github-app-not-configured");
   }

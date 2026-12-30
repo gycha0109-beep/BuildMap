@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer';
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 
 type Provider = 'figma' | 'notion'
@@ -141,4 +142,9 @@ export async function completeActiveProviderV2Refresh(rpc:ProviderV2Rpc,g:Genera
 export async function releaseActiveProviderV2Refresh(rpc:ProviderV2Rpc,g:Generation){
  if(!g.lock_id)return false
  return record(await call(rpc,'release_provider_oauth_v2_refresh',{p_project_link_id:g.project_link_id,p_provider:g.provider,p_generation_id:g.generation_id,p_lock_id:g.lock_id})).ok===true
+}
+
+export async function isActiveProviderV2(rpc:ProviderV2Rpc,link:string,provider:Provider,env:NodeJS.ProcessEnv=process.env){
+ if(providerV2Mode(env)!=="active")return false;
+ try{const g=generation(await call(rpc,"get_provider_oauth_v2",{p_project_link_id:link,p_provider:provider,p_generation_id:null,p_mode:"active"}),provider,link,"active");verifyProof(g,"binding",env);verifyProof(g,"activation",env);return true;}catch{return false;}
 }

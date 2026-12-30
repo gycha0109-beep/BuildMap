@@ -1,3 +1,4 @@
+import { providerV2Mode } from "../provider-cutover/v2.ts";
 import { Buffer } from "node:buffer";
 import {
   createHash,
@@ -76,29 +77,19 @@ function siteUrl() {
 }
 
 export function isGitHubAppConfigured() {
-  return [
-    "GITHUB_APP_ID",
-    "GITHUB_APP_CLIENT_ID",
-    "GITHUB_APP_CLIENT_SECRET",
-    "GITHUB_APP_PRIVATE_KEY",
-    "GITHUB_APP_SLUG",
-    "GITHUB_APP_STATE_SECRET",
-    "NEXT_PUBLIC_SITE_URL",
-  ].every((name) => Boolean(process.env[name]?.trim()));
+  try { getGitHubAppConfig(); return true; } catch { return false; }
 }
-
 export function getGitHubAppConfig(): GitHubAppConfig {
-  const callbackUrl =
-    process.env.GITHUB_APP_CALLBACK_URL?.trim() ||
-    `${siteUrl()}/api/integrations/github/callback`;
-
+  const suffix=providerV2Mode()==="legacy"?"":"_V2";
+  if(suffix&&process.env.GITHUB_V2_SAME_APP_CONFIRMED!=="1")throw Error("Same GitHub App confirmation required.");
+  const callbackUrl=suffix?requiredEnv("GITHUB_APP_CALLBACK_URL_V2"):(process.env.GITHUB_APP_CALLBACK_URL?.trim()||`${siteUrl()}/api/integrations/github/callback`);
   return {
     appId: requiredEnv("GITHUB_APP_ID"),
     clientId: requiredEnv("GITHUB_APP_CLIENT_ID"),
-    clientSecret: requiredEnv("GITHUB_APP_CLIENT_SECRET"),
-    privateKey: normalizePrivateKey(requiredEnv("GITHUB_APP_PRIVATE_KEY")),
+    clientSecret: requiredEnv("GITHUB_APP_CLIENT_SECRET"+suffix),
+    privateKey: normalizePrivateKey(requiredEnv("GITHUB_APP_PRIVATE_KEY"+suffix)),
     appSlug: requiredEnv("GITHUB_APP_SLUG"),
-    stateSecret: requiredEnv("GITHUB_APP_STATE_SECRET"),
+    stateSecret: requiredEnv("GITHUB_APP_STATE_SECRET"+suffix),
     callbackUrl,
   };
 }
@@ -253,7 +244,7 @@ function captureSourceProofPayload(input: GitHubCaptureSourceIdentity) {
 }
 
 export function createGitHubCaptureSourceProof(input: GitHubCaptureSourceIdentity) {
-  return createHmac("sha256", getGitHubAppConfig().stateSecret)
+  return (providerV2Mode()==="legacy"?"":"v2.")+createHmac("sha256", getGitHubAppConfig().stateSecret)
     .update(captureSourceProofPayload(input))
     .digest("base64url");
 }
@@ -262,7 +253,7 @@ export function verifyGitHubCaptureSourceProof(
   input: GitHubCaptureSourceIdentity,
   proof: string,
 ) {
-  return secureEqual(createGitHubCaptureSourceProof(input), proof);
+  try { const version=proof.startsWith("v2.")?2:1; const secret=requiredEnv(version===2?"GITHUB_APP_STATE_SECRET_V2":"GITHUB_APP_STATE_SECRET"); const expected=(version===2?"v2.":"")+createHmac("sha256",secret).update(captureSourceProofPayload(input)).digest("base64url"); return secureEqual(expected,proof); } catch { return false; }
 }
 
 export function createGitHubAppJwt() {
