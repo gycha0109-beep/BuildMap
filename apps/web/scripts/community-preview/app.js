@@ -29,7 +29,7 @@ function notice(copy,error=false){const e=n("div","notice"+(error?" error":""),c
 function errorCopy(e){return e?.status===401?"로그인 후 이용해 주세요.":e?.status===403?"공개 범위 또는 이용 권한을 확인해 주세요.":e?.status===429?"잠시 후 다시 시도해 주세요.":"처리하지 못했습니다. 입력 내용을 유지했으니 다시 시도해 주세요."}
 function field(name,title,value="",options={}){const e=n(options.rows?"textarea":"input","");e.name=name;e.value=txt(value);if(options.rows)e.rows=options.rows;else e.type=options.type||"text";if(options.max)e.maxLength=options.max;if(options.required)e.required=true;if(options.placeholder)e.placeholder=options.placeholder;return n("label","field",n("span","",title),e)}
 function choice(name,title,options,value){const e=n("select","");e.name=name;for(const [v,l] of options){const o=n("option","",l);o.value=v;e.append(o)}e.value=txt(value)||options[0]?.[0]||"";return n("label","field",n("span","",title),e)}
-function hidden(name,value){const e=n("input","");e.type="hidden";e.name=name;e.value=txt(value);return e}
+function hidden(name,value){const e=n("input","");e.type="hidden";e.name=name;e.value=typeof value==="boolean"?String(value):txt(value);return e}
 function check(name,label,value=false){const e=n("input","");e.type="checkbox";e.name=name;e.checked=value;return n("label","row",e,n("span","",label))}
 function form(action,fields,label,onSuccess=()=>render(),extra={}){const message=n("div","");const submit=n("button","button",label);submit.type="submit";const f=n("form","stack",fields,message,submit);let busy=false,operation=null;
  if(action==="profile-settings"||action==="project-settings"){
