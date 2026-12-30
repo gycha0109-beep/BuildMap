@@ -345,3 +345,61 @@
 /* Existing FirstDecisionActivation visual rules, scoped to static shell. */
 .fast-activation-card{display:grid;gap:18px;border:1px solid #d8e2fb;border-radius:var(--radius-lg);background:linear-gradient(135deg,#fff 18%,#f6f8ff 100%);padding:22px;box-shadow:var(--shadow-sm)}.fast-activation-card .section-head h2{margin-bottom:5px;font-size:19px}.fast-activation-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.fast-activation-step{display:flex;gap:11px;min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:13px}.fast-activation-step strong,.fast-activation-step span{display:block}.fast-activation-step strong{color:var(--text-strong);font-size:13px}.fast-activation-step div>span{margin-top:3px;color:var(--muted);font-size:11px}.fast-activation-index{display:inline-flex!important;width:25px;height:25px;flex:0 0 auto;align-items:center;justify-content:center;border-radius:50%;background:#eef1f5;color:var(--muted);font-size:11px;font-weight:800}.fast-activation-step.active{border-color:#aebef2;background:var(--primary-soft)}.fast-activation-step.active .fast-activation-index{background:var(--primary);color:#fff}.fast-activation-step.complete{border-color:#cde9da;background:var(--success-soft)}.fast-activation-step.complete .fast-activation-index{background:var(--success);color:#fff}.fast-activation-step.waiting{background:var(--surface-soft)}.fast-activation-action{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.fast-activation-action>span{font-size:12px}@media(max-width:700px){.fast-activation-steps{grid-template-columns:1fr}.fast-activation-action .button{width:100%}}
 .public-draft{margin-top:12px}.public-draft textarea{display:block;width:100%;min-width:0;resize:vertical;border:1px solid var(--border,#dce2eb);padding:10px;font:inherit;background:white;border-radius:6px}.public-draft textarea[readonly]{background:#f4f6fa}.public-draft-preview .note-body{white-space:pre-wrap;overflow-wrap:anywhere}.public-draft form{gap:10px}
+
+/* Simple personal workspace: prioritize actual next action and projects, not terminology. */
+#fast-shell .simple-workspace{width:100%;max-width:1000px;margin-inline:auto;gap:20px}
+#fast-shell .simple-page-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:4px 0 6px;flex-wrap:wrap}
+#fast-shell .simple-page-head h1{font-size:34px;letter-spacing:-.06em;margin:4px 0 8px;line-height:1.22}
+#fast-shell .simple-page-head p{margin:0;color:var(--muted);font-size:14px;line-height:1.55}
+#fast-shell .simple-kicker{font-size:12px!important;font-weight:750;color:var(--primary)!important;letter-spacing:0}
+#fast-shell .simple-focus{background:#eef3ff;border:1px solid #d8e3ff;border-radius:15px;display:flex;align-items:center;justify-content:space-between;padding:22px 25px;gap:20px;flex-wrap:wrap}
+#fast-shell .simple-focus>div{min-width:0;flex:1 1 340px}
+#fast-shell .simple-focus h2{font-size:22px;margin:6px 0 7px;line-height:1.45;letter-spacing:-.045em}
+#fast-shell .simple-focus p{font-size:14px;line-height:1.6;margin:0;color:#52617f;white-space:pre-wrap}
+#fast-shell .simple-focus .button{max-width:100%;white-space:normal;text-align:center}
+#fast-shell .simple-section{background:white;border:1px solid var(--line,#e5e7eb);border-radius:15px;padding:20px 24px}
+#fast-shell .simple-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:11px}
+#fast-shell .simple-section-head h2{font-size:19px;letter-spacing:-.035em;margin:0}
+#fast-shell .simple-project-list{display:grid}
+#fast-shell .simple-project-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:14px;padding:17px 2px;border-bottom:1px solid var(--line,#e5e7eb);text-decoration:none;color:var(--text-strong)}
+#fast-shell .simple-project-row:last-child{border-bottom:0;padding-bottom:3px}
+#fast-shell .simple-project-row:hover .simple-project-main>strong{text-decoration:underline}
+#fast-shell .simple-project-icon{width:42px;height:42px;display:grid;place-items:center;background:#eef2fb;border-radius:10px;color:#3157d5;font-size:17px;font-weight:800}
+#fast-shell .simple-project-main{display:grid;gap:5px;min-width:0}
+#fast-shell .simple-project-main strong{font-size:16px;line-height:1.4;overflow-wrap:anywhere}
+#fast-shell .simple-project-desc,#fast-shell .simple-project-recent{font-size:12px;color:#657185;line-height:1.55;overflow-wrap:anywhere}
+#fast-shell .simple-project-recent{display:flex;gap:8px;flex-wrap:wrap}
+#fast-shell .simple-project-meta{display:flex;align-items:center;gap:10px;color:#68758a;font-size:12px;white-space:nowrap}
+#fast-shell .simple-history{list-style:none;margin:0;padding:0;display:grid}
+#fast-shell .simple-history li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line,#e5e7eb)}
+#fast-shell .simple-history li a{display:grid;gap:4px;min-width:0}
+#fast-shell .simple-history strong{font-size:14px;overflow-wrap:anywhere}
+#fast-shell .simple-history time{color:#657185;font-size:11px;text-align:right;flex-shrink:0}
+#fast-shell .simple-current{font-size:17px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-strong)}
+#fast-shell .simple-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+#fast-shell .simple-workspace>details{padding:14px 18px;background:white;border-radius:12px}
+#fast-shell .simple-workspace>details>summary{font-weight:700;color:#536078;cursor:pointer}
+#fast-shell .simple-tabs{display:flex;flex-wrap:wrap;overflow:visible;gap:2px;align-items:baseline}
+#fast-shell .simple-more-tabs{display:contents}
+#fast-shell .simple-more-tabs summary{font-size:13px;font-weight:650;padding:10px 10px;color:#536078;cursor:pointer;white-space:nowrap}
+#fast-shell .simple-more-menu{flex-basis:100%;display:flex;flex-wrap:wrap;padding:5px 0;border-top:1px solid var(--line,#e5e7eb)}
+#fast-shell .simple-more-tabs:not([open]) .simple-more-menu{display:none}
+@media(max-width:700px){
+#fast-shell .simple-page-head h1{font-size:27px}
+#fast-shell .simple-page-head{gap:10px}
+#fast-shell .simple-page-head>div{flex:1 1 220px}
+#fast-shell .simple-focus{padding:17px;gap:12px}
+#fast-shell .simple-focus>div{flex-basis:100%}
+#fast-shell .simple-focus h2{font-size:20px}
+#fast-shell .simple-focus .button{width:100%}
+#fast-shell .simple-section{padding:17px}
+#fast-shell .simple-project-row{grid-template-columns:35px minmax(0,1fr);gap:9px}
+#fast-shell .simple-project-icon{width:34px;height:34px;font-size:14px}
+#fast-shell .simple-project-meta{grid-column:2;gap:7px}
+#fast-shell .simple-history li{align-items:flex-start;flex-direction:column;gap:5px}
+#fast-shell .simple-history time{text-align:left}
+#fast-shell .simple-tabs .project-tab{font-size:12px;padding:9px 7px}
+#fast-shell .simple-more-tabs summary{font-size:12px;padding:8px 6px}
+}
+
+#fast-shell .simple-workspace h1[tabindex="-1"]:focus{outline:none}

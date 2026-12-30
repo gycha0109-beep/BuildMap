@@ -10,7 +10,7 @@ const cardTypeLabels = Object.freeze({
   pivot: "방향 전환", release: "릴리즈", handoff_note: "인수인계 메모"
 });
 const lifecycleLabels = Object.freeze({idea:"기획",building:"개발 중",testing:"테스트",beta:"베타",operating:"운영 중",paused:"일시 중단",ended:"종료",builder_draft:"Builder Draft",active:"Active",completed:"Completed"});
-const visibilityLabels = Object.freeze({private:"Private",unlisted:"Unlisted",public:"Public"});
+const visibilityLabels = Object.freeze({private:"비공개",unlisted:"링크로 공개",public:"공개"});
 const text = value => typeof value === "string" ? value : typeof value === "number" && Number.isFinite(value) ? String(value) : "";
 const list = value => Array.isArray(value) ? value.filter(item => item && typeof item === "object" && !Array.isArray(item)) : [];
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
@@ -51,21 +51,13 @@ function shell(route,builderName,project,content) {
   const name=text(builderName).trim()||"Builder", projectId=project&&id(project.id);
   const original=projectId?projectHref(projectId)+(routeSegments[route.page]||""):route.page==="projects"?"/projects":"/dashboard";
   const globals=node("nav","nav-group",node("span","nav-label","BuildMap"),
-    navLink("D","Dashboard",routeHref("dashboard"),route.page==="dashboard"),
-    navLink("P","Projects",routeHref("projects"),route.page==="projects"),communityReviewEnabled?navLink("C","Community","/community",false):null);
+    navLink("⌂","내 작업",routeHref("dashboard"),route.page==="dashboard"),
+    navLink("▤","전체 프로젝트",routeHref("projects"),route.page==="projects"),communityReviewEnabled?navLink("◎","커뮤니티","/community",false):null);
   globals.setAttribute("aria-label","Global navigation");
-  let current=null;
-  if(projectId){
-    current=node("nav","nav-group",node("span","nav-label","Current project"),
-      navLink("O","Overview",routeHref("project",projectId),route.page==="project"),
-      navLink("C","Capture",routeHref("workspace",projectId),route.page==="workspace"),navLink("R","Review",routeHref("review",projectId),route.page==="review"),
-      navLink("✓","Decisions",routeHref("decisions",projectId),route.page==="decisions"));
-    current.setAttribute("aria-label","Project navigation");
-  }
   const sidebar=node("aside","sidebar",link("brand",routeHref("dashboard"),node("span","brand-mark","BM"),"BuildMap"),
     projectId&&node("div","sidebar-project-name",project.title),
-    node("div","sidebar-scroll",globals,current),
-    node("div","sidebar-footer",node("div","builder-chip",node("span","builder-avatar",Array.from(name)[0]?.toUpperCase()||"B"),node("div","builder-copy",node("strong","",name),node("small","","Builder"))),
+    node("div","sidebar-scroll",globals),
+    node("div","sidebar-footer",node("div","builder-chip",node("span","builder-avatar",Array.from(name)[0]?.toUpperCase()||"B"),node("div","builder-copy",node("strong","",name),node("small","","개인 작업공간"))),
       miniForm("signOutAction",{},{},"로그아웃",true)));
   return node("div","app-shell",sidebar,node("main","app-main",node("div","app-content",node("div","page-stack",node("div","fast-fallback",link("muted",original,"기존 화면 열기 ↗")),content))));
 }
@@ -110,21 +102,27 @@ function accountServices(data){
   ...Object.entries(categoryLabels).map(([category,title])=>expand(title,formAction("submitAccountServiceRequestAction",{page:"dashboard"},[hidden("category",category),field("body","요청 내용","",{rows:4,max:2000,required:true}),category==="account-deletion"?confirmField("request","계정 삭제 요청을 제출합니다. 즉시 삭제되지 않습니다."):null],"요청 보내기",{secondary:true}))));
 }
 function dashboard(data) {
-  const projects=list(data.projects), recent=list(data.recentDecisions);
-  const latest=projects.find(p=>id(p.id));
-  const projectById=new Map(projects.filter(p=>id(p.id)).map(p=>[p.id,p]));
-  const capture=latest?node("section","editor-card",sectionHead("Quick capture","지금 프로젝트에서 무슨 일이 있었나요?","구현 중 발견, 사용자 반응, 고민, 방향 변경을 그대로 적으세요. 원문은 AI 처리 전에 먼저 보존됩니다.",badge("AI triage","ai")),
-    formAction("captureFromDashboardAction",{},[selectField("projectId","Project",projects.filter(p=>id(p.id)).map(p=>[p.id,p.title]),latest.id),field("body","Capture","",{rows:6,max:10000,required:true}),node("p","muted","단순 작업은 보관하고, 중요한 판단만 Review로 보냅니다.")],"정리하기"))
-    :node("section","hero-card",node("p","eyebrow","Start capturing"),node("h2","","첫 프로젝트를 만들고 바로 Capture를 시작하세요."),node("p","","Problem이나 Hypothesis를 먼저 정리할 필요 없이, 만드는 과정에서 생긴 일을 그대로 남기면 됩니다."),button(routeHref("projects"),"프로젝트 만들기"));
-  const timeline=recent.length?node("div","timeline",recent.map(decision=>node("div","timeline-item",date(decision.approved_at)&&node("time","",date(decision.approved_at)),id(decision.project_id)?link("",routeHref("decisions",decision.project_id),node("strong","",decision.title)):node("strong","",decision.title),node("p","",projectById.get(decision.project_id)?.title||"Project")))):empty("아직 Decision이 없습니다.","Capture에서 중요한 판단이 생기면 Review를 거쳐 이곳에 쌓입니다.");
-  return node("div","page-stack",pageHeader("Builder dashboard","중요한 판단을 놓치지 마세요.","정리하지 말고 먼저 남기세요. BuildMap이 의미 있는 판단 후보만 Review로 올립니다.",button(routeHref("projects"),"프로젝트 관리",true)),
-    optionalStatus({query:parseRoute()?.query}),capture,node("div","metric-grid",metric("Projects",projects.length,"진행 중 프로젝트"),metric("Open Review",count(data.reviewCount),"Builder 확인 필요"),metric("Decisions",count(data.approvedCount),"공식 판단 기록")),
-    node("div","dashboard-grid",surface("Projects","최근 프로젝트","",button(routeHref("projects"),"전체 보기",true),projectItems(projects,4)),surface("Decision timeline","최근 공식 판단","",null,timeline)),accountServices(data));
+  const projects=list(data.projects).filter(p=>id(p.id)), recent=list(data.recentDecisions);
+  const latest=projects[0], pending=count(data.reviewCount);
+  const byProject=new Map();for(const d of recent)if(!byProject.has(d.project_id))byProject.set(d.project_id,d);
+  const projectRows=projects.length?node("div","simple-project-list",projects.map(p=>{
+    const decision=byProject.get(p.id);
+    return link("simple-project-row",routeHref("project",p.id),node("span","simple-project-icon",Array.from(text(p.title).trim())[0]||"P"),node("div","simple-project-main",node("strong","",p.title),node("span","simple-project-desc",text(p.one_line_description)||"설명 없음"),decision&&node("span","simple-project-recent","최근 결정 · "+text(decision.title))),node("div","simple-project-meta",badge(label(lifecycleLabels,p.lifecycle_status),"primary"),node("span","",label(visibilityLabels,p.visibility_status)),muted("→")));
+  })):empty("아직 프로젝트가 없습니다.","첫 프로젝트를 만들고 기록을 시작하세요.",button(routeHref("projects"),"프로젝트 만들기"));
+  const capture=latest?expand("＋ 지금 있었던 일 빠르게 기록",formAction("captureFromDashboardAction",{},[selectField("projectId","프로젝트",projects.map(p=>[p.id,p.title]),latest.id),field("body","기록할 내용","",{rows:4,max:10000,required:true,placeholder:"오늘 한 일, 발견한 문제, 새로 결정한 내용을 남기세요."})],"기록 저장")):null;
+  return node("div","page-stack simple-workspace",
+    node("header","simple-page-head",node("div","",node("p","simple-kicker","개인 작업공간"),node("h1","","내 작업"),node("p","","만들고 있는 프로젝트와 다음에 할 일을 한곳에서 확인하세요.")),button(routeHref("projects"),"＋ 새 프로젝트")),
+    optionalStatus({query:parseRoute()?.query}),
+    node("section","simple-focus",node("div","",node("p","simple-kicker","다음 할 일"),node("h2","",!latest?"첫 프로젝트를 시작해 보세요.":pending?pending+"개의 기록을 정리할 차례입니다.":"이어서 진행할 프로젝트를 선택하세요."),node("p","",!latest?"프로젝트 이름만 정하면 시작할 수 있습니다.":pending?"각 프로젝트의 검토하기에서 확인할 기록을 마무리할 수 있습니다.":"최근 프로젝트의 진행과 다음 확인 내용을 한눈에 볼 수 있습니다.")),button(routeHref(latest&&!pending?"project":"projects",latest&&!pending?latest.id:undefined),latest&&!pending?latest.title+" 열기":!latest?"프로젝트 만들기":"프로젝트 확인",false)),
+    node("section","simple-section",node("div","simple-section-head",node("h2","","내 프로젝트"),node("span","muted",projects.length+"개")),projectRows),
+    capture,
+    node("section","simple-section",node("div","simple-section-head",node("h2","","최근 결정"),node("span","muted","전체 "+count(data.approvedCount)+"개")),recent.length?node("ul","simple-history",recent.map(d=>node("li","",link("",routeHref("decisions",d.project_id),node("strong","",d.title),node("span","muted",projects.find(p=>p.id===d.project_id)?.title||"프로젝트")),node("time","",date(d.approved_at))))):empty("아직 결정 기록이 없습니다.","진행하며 중요한 결정을 남겨 보세요.")),
+    expand("계정 및 문의",accountServices(data)));
 }
 
 function projects(data) {
   const rows=list(data.projects),archived=list(data.archivedProjects);
-  return node("div","page-stack",pageHeader("Projects","프로젝트","프로젝트를 만들면 바로 Capture를 시작할 수 있습니다. 문제 정의나 가설을 먼저 작성할 필요는 없습니다.",button(routeHref("dashboard"),"Dashboard",true)),optionalStatus({query:parseRoute()?.query}),
+  return node("div","page-stack",pageHeader("","전체 프로젝트","진행 중인 프로젝트를 관리하고 새 프로젝트를 시작하세요.",button(routeHref("dashboard"),"내 작업",true)),optionalStatus({query:parseRoute()?.query}),
     node("div","projects-layout",surface("Project index","내 프로젝트","최근 변경 순으로 표시됩니다.",badge(rows.length+" projects","primary"),projectItems(rows)),
       surface("New project","이름만 정하고 시작하세요","생성 직후 Capture로 이동합니다. 프로젝트 설명은 필요할 때만 짧게 남기면 됩니다.",null,formAction("createProjectAction",{},[field("title","프로젝트 이름","",{max:120,required:true}),field("description","한 줄 설명 · 선택","",{rows:4,max:280})],"만들고 Capture 시작"))),archived.length?surface("Archive","보관한 프로젝트","복원한 프로젝트는 비공개 상태로 돌아옵니다.",badge(archived.length),node("ul","compact-list",archived.map(p=>node("li","compact-item",node("strong","",p.title),node("p","muted",p.one_line_description),meta(date(p.archived_at)),miniForm("restoreArchivedProjectAction",{page:"projects"},{projectId:p.id},"비공개로 복원"))))):null);
 }
@@ -139,11 +137,11 @@ function firstDecisionActivation(project,activation){
  section.setAttribute("aria-label","첫 Decision 진행 상태");return section;
 }
 function projectHeader(project,route,activation) {
-  const tabs=[["Overview","project"],["Capture","workspace"],["Review","review"],["Decisions","decisions"],["Evidence","evidence"],["Feedback","feedback"],["Outcomes","outcomes"],["Integrations","integrations"]].map(([title,page])=>[title,routeHref(page,project.id),page]);
-  const nav=node("nav","project-tabs",tabs.map(([title,href,page])=>navLink("",title,href,page===route.page,"project-tab")));
+  const tabs=[["한눈에 보기","project"],["기록하기","workspace"],["검토하기","review"],["결정 기록","decisions"],["근거 자료","evidence"],["피드백","feedback"],["피드백 결과","outcomes"],["외부 연결","integrations"]].map(([title,page])=>[title,routeHref(page,project.id),page]);
+  const links=tabs.map(([title,href,page])=>navLink("",title,href,page===route.page,"project-tab"));const extra=node("details","simple-more-tabs",node("summary","","더보기"),node("div","simple-more-menu",links.slice(4)));if(tabs.slice(4).some(t=>t[2]===route.page))extra.open=true;const nav=node("nav","project-tabs simple-tabs",links.slice(0,4),extra);
   nav.setAttribute("aria-label","Project sections");
   const publicHref=project.visibility_status==="public"&&typeof project.public_slug==="string"&&slugOk(project.public_slug)?"/p/"+encodeURIComponent(project.public_slug):null;
-  return [node("header","project-header",node("div","",node("p","eyebrow","Project"),node("h1","",project.title),node("p","project-description",text(project.one_line_description)||"설명 없음"),node("div","project-meta",badge(label(lifecycleLabels,project.lifecycle_status),"primary"),badge(label(visibilityLabels,project.visibility_status)))),
+  return [node("header","project-header",node("div","",node("p","eyebrow","내 프로젝트"),node("h1","",project.title),node("p","project-description",text(project.one_line_description)||"설명 없음"),node("div","project-meta",badge(label(lifecycleLabels,project.lifecycle_status),"primary"),badge(label(visibilityLabels,project.visibility_status)))),
     publicHref&&node("div","header-actions",button(publicHash("public",project.public_slug),"Public Map ↗",true))),nav,firstDecisionActivation(project,activation)];
 }
 function decisionCard(card,compact=false) {
@@ -173,22 +171,17 @@ function pointList(points,limit=Infinity,callback) {
   }));
 }
 function overview(data,route) {
-  const project=data.project,latest=data.latestDecision||null,points=list(data.majorTurningPointCards),pointCount=count(data.majorTurningPoints),timeline=list(data.timelineCards),current=direction(latest);
-  const latestMetric=link("metric-card project-row-link",routeHref("decisions",project.id),node("span","metric-label","Latest Decision"),
-    styled(node("strong","",text(latest?.title)||"아직 Decision 없음"),"fast-latest-value"),
-    node("span","metric-note",date(latest?.approved_at)||"첫 공식 판단을 남겨보세요."));
-  const timelineView=timeline.length?node("div","timeline",timeline.map(card=>node("div","timeline-item",date(card.approved_at)&&node("time","",date(card.approved_at)),card.importance==="major_turning_point"&&styled(node("div","",badge("주요 전환점","review")),"fast-point-gap"),node("strong","",card.title),node("p","",label(cardTypeLabels,card.card_type)," — ",direction(card)))),current&&node("div","timeline-item",node("time","","현재"),node("strong","","Current direction"),node("p","",current))):
-    empty("아직 Decision Timeline이 비어 있습니다.","Capture에서 중요한 판단을 남기면 프로젝트의 변화 흐름이 만들어집니다.");
-  return node("div","page-stack",projectHeader(project,route,data.activation),rowHead("Project overview","프로젝트가 여기까지 온 이유","현재 방향과 그 방향을 만든 주요 Decision을 한눈에 확인합니다.",button(routeHref("workspace",project.id),"Capture 남기기")),
-    optionalStatus(route),currentDirection(latest,project.id,true),
-    surface("Project settings","프로젝트 관리","프로젝트 정보 수정 및 보관",null,
-     expand("프로젝트 정보 수정",formAction("updateProjectDetailsAction",route,[field("title","프로젝트 이름",project.title,{max:120,required:true}),field("description","한 줄 설명",project.one_line_description,{rows:3,max:280}),selectField("lifecycleStatus","진행 상태",Object.entries(lifecycleLabels).filter(([k])=>["idea","building","testing","beta","operating","paused","ended"].includes(k)),project.lifecycle_status)],"저장")),
-     confirmArchive("archiveProjectAction",route,{},"프로젝트 보관","프로젝트가 비공개로 전환됩니다. 목록에서 다시 복원할 수 있습니다.")),
-    node("div","form-grid-3",latestMetric,metric("Open Review",count(data.reviewCount),data.reviewCount>0?"Builder 확인이 필요한 판단 후보":"검토 대기 항목 없음",routeHref("review",project.id)),metric("Major Turning Points",pointCount,"프로젝트 방향을 크게 바꾼 공식 판단",routeHref("decisions",project.id))),
-    node("div","overview-grid",surface("Project map preview","How this project got here","최근 공식 판단을 오래된 순서부터 현재 방향까지 이어서 봅니다.",button(routeHref("decisions",project.id),"전체 Project Map",true),timelineView),
-      styled(node("div","page-stack",surface("Latest decision","최근 공식 판단","",null,latest?decisionCard(latest,true):empty("아직 승인된 판단이 없습니다.","Review에서 AI Candidate를 확인하고 Decision으로 기록하세요.")),
-        surface("Major turning points","주요 전환점","",badge(pointCount,"review"),pointList(points,4)),
-        surface("Project context","현재 문제","",button(routeHref("workspace",project.id),"Context 열기",true),data.problem?node("div","",node("p","detail-value",data.problem.current_text),date(data.problem.updated_at)&&styled(meta("마지막 저장 "+date(data.problem.updated_at)),"fast-context-date")):empty("현재 문제는 선택 입력입니다.","필요할 때 Project Context에서 문제와 가설을 보완할 수 있습니다."))),"fast-side-gap")));
+  const project=data.project,latest=data.latestDecision||null,points=list(data.majorTurningPointCards),timeline=list(data.timelineCards),current=direction(latest),pending=count(data.reviewCount);
+  const next=text(latest?.next_check).trim();
+  const history=timeline.length?node("ul","simple-history",timeline.slice().reverse().map(card=>node("li","",link("",routeHref("decisions",project.id),node("strong","",card.title),node("span","muted",label(cardTypeLabels,card.card_type))),node("time","",date(card.approved_at))))):empty("아직 결정 기록이 없습니다.","기록하기에서 첫 기록을 남겨 보세요.");
+  return node("div","page-stack simple-workspace",
+    projectHeader(project,route,null),optionalStatus(route),
+    node("section","simple-focus",node("div","",node("p","simple-kicker","다음 할 일"),node("h2","",pending?pending+"개의 기록 정리하기":next?"다음 확인할 내용":"오늘 작업을 기록하세요."),node("p","",pending?"정리할 초안을 확인하고 결정 기록으로 마무리하세요.":next||"새로 작업한 내용이나 발견한 문제를 기록해 두세요.")),button(routeHref(pending?"review":"workspace",project.id),pending?"검토하기":"기록하기")),
+    node("section","simple-section",node("div","simple-section-head",node("h2","","현재 진행"),badge(label(lifecycleLabels,project.lifecycle_status),"primary")),node("p","simple-current",current||"아직 확정한 진행 방향이 없습니다."),latest&&node("div","simple-project-recent",node("strong","","최근 결정 · "+text(latest.title)),node("span","muted",date(latest.approved_at))),node("div","simple-actions",button(routeHref("workspace",project.id),"작업 기록",true),button(routeHref("decisions",project.id),"결정 기록",true))),
+    node("section","simple-section",node("div","simple-section-head",node("h2","","진행 기록"),button(routeHref("decisions",project.id),"전체 보기",true)),history),
+    expand("상세 정보 · 근거와 주요 전환점",latest?decisionCard(latest):null,points.length?pointList(points):null,data.problem?node("div","detail-block",node("strong","","현재 해결할 문제"),node("p","detail-value",data.problem.current_text)):null,button(routeHref("evidence",project.id),"근거 자료",true)),
+    expand("프로젝트 설정",formAction("updateProjectDetailsAction",route,[field("title","프로젝트 이름",project.title,{max:120,required:true}),field("description","한 줄 설명",project.one_line_description,{rows:3,max:280}),selectField("lifecycleStatus","진행 상태",Object.entries(lifecycleLabels).filter(([k])=>["idea","building","testing","beta","operating","paused","ended"].includes(k)),project.lifecycle_status)],"저장"),
+      button(routeHref("decisions",project.id),"공개 범위 설정",true),confirmArchive("archiveProjectAction",route,{},"프로젝트 보관","프로젝트가 비공개로 전환됩니다. 목록에서 다시 복원할 수 있습니다.")));
 }
 
 function decisions(data,route) {
