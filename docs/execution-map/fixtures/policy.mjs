@@ -47,4 +47,3 @@ export function reviewOutcome({item, actorId, projectOwnerId, currentFingerprint
   // Acknowledging a finding is not criterion PASS or Decision approval.
   return {...item, status:disposition, acknowledgedBy:actorId};
 }
-

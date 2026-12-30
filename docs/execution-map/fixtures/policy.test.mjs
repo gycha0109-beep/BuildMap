@@ -46,4 +46,3 @@ test("review acknowledgment preserves FAIL; stale or unauthorized reject",()=>{
  assert.equal(reviewOutcome({...request,actorId:"b"}),null);
  assert.equal(reviewOutcome({...request,currentFingerprint:"old"}),null);
 });
-
