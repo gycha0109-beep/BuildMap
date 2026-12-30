@@ -1,5 +1,5 @@
 import { createServerClient, parseCookieHeader, serializeCookieHeader } from "@supabase/ssr";
-import { readMigrationData } from "./lib/cloudflare/migration-read";
+import { readMigrationData, readMigrationDataEmbedded } from "./lib/cloudflare/migration-read";
 
 type Env = { NEXT_PUBLIC_SUPABASE_URL: string; NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: string };
 const common = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff", "X-BuildMap-Preview": "connected-readonly" };
@@ -65,7 +65,10 @@ const connectedPreview = {
       if(request.method!=="GET" || request.headers.get("sec-fetch-site")==="cross-site" || (request.headers.has("origin") && request.headers.get("origin")!==url.origin)) {
         return new Response(JSON.stringify({error:"FORBIDDEN"}),{status:403,headers});
       }
-      const result=await readMigrationData(client(request,env,headers),path.slice("/api/__migration-read".length));
+      const sb=client(request,env,headers), route=path.slice("/api/__migration-read".length);
+      const embedded=await readMigrationDataEmbedded(sb,route);
+      const result=embedded??await readMigrationData(sb,route);
+      headers.set("X-BuildMap-Read-Plan",embedded?"embedded":"standard");
       return new Response(JSON.stringify(result.data),{status:result.status,headers});
     }
     // Existing pages only. Never send a provider callback, API request, server
@@ -82,6 +85,7 @@ const connectedPreview = {
   },
 };
 export default connectedPreview;
+
 
 
 
