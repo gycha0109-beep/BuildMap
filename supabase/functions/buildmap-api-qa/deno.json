@@ -1,0 +1,1 @@
+{"imports":{"@supabase/ssr":"npm:@supabase/ssr@0.12.4","@supabase/supabase-js":"npm:@supabase/supabase-js@2.111.0","ai":"npm:ai@7.0.48","zod":"npm:zod@4.4.3"},"compilerOptions":{"strict":true}}
