@@ -234,20 +234,79 @@ function providerRedirect(raw,action){
  const parsed=new URL(u),hosts={beginGitHubReadConnectionAction:["github.com"],beginNotionReadConnectionAction:["api.notion.com","www.notion.so","notion.so"],beginFigmaReadConnectionAction:["www.figma.com","figma.com"]};
  return hosts[action]?.includes(parsed.hostname)?u:null;
 }
+// Draft data lives only within this running tab. Never persist passwords or private
+// project text to browser storage. Scope forms to their route and immutable source ID.
+const formDrafts=new Map(),pendingRequests=new Map(),DRAFT_TTL=30*60*1000;
+const idempotentActions=new Set(["createProjectAction","createRoughNoteAction","submitExternalFeedbackAction","captureAndAssessAction","captureFromDashboardAction"]);
+let returnAfterLogin=null;
+function draftKey(form,action,route){
+ if(["signInAction","signUpAction","signOutAction"].includes(action))return null;
+ const source=[...form.querySelectorAll('input[type="hidden"]')].map(e=>[e.name,e.value]);
+ return JSON.stringify([route?.page||"dashboard",route?.projectId||"",route?.publicSlug||"",action,source]);
+}
+function draftControls(form){return [...form.querySelectorAll("textarea,select,input:not([type=hidden]):not([type=password]):not([type=email]):not([type=file])")].filter(e=>e.name&&!e.disabled);}
+function readDraft(form){return Object.fromEntries(draftControls(form).map(e=>[e.name,e.type==="checkbox"?e.checked:e.value]));}
+function saveDraft(key,form){
+ if(!key)return;
+ const values=readDraft(form);if(!Object.keys(values).length)return;
+ formDrafts.delete(key);formDrafts.set(key,{values,at:Date.now()});
+ for(const [k,v] of formDrafts)if(Date.now()-v.at>DRAFT_TTL)formDrafts.delete(k);
+ while(formDrafts.size>40||JSON.stringify([...formDrafts]).length>150000)formDrafts.delete(formDrafts.keys().next().value);
+}
+function restoreDraft(key,form){
+ const draft=key&&formDrafts.get(key);if(!draft)return;
+ if(Date.now()-draft.at>DRAFT_TTL){formDrafts.delete(key);return;}
+ for(const e of draftControls(form)){if(!Object.hasOwn(draft.values,e.name))continue;
+  if(e.type==="checkbox")e.checked=draft.values[e.name]===true;
+  else if(e.tagName==="SELECT"){if([...e.options].some(o=>o.value===draft.values[e.name]))e.value=draft.values[e.name];}
+  else e.value=String(draft.values[e.name]??"").slice(0,e.maxLength>0?e.maxLength:10000);
+ }
+}
+function requestReauthentication(){
+ const route=parseRoute();if(route&&route.page!=="login"){returnAfterLogin=location.hash||"#dashboard";
+  // A new identity may sign in. Only private project drafts have a reliable
+  // owner-checked route boundary; discard global/public drafts on auth expiry.
+  for(const map of [formDrafts,pendingRequests])for(const key of map.keys()){const parts=JSON.parse(key);if(!parts[1])map.delete(key);}
+ }
+ location.assign("/fast#login");
+}
 function formAction(action,route,children,labelText,extra={}){
  const form=node("form",extra.cls||"stack",children,labelText&&submit(labelText,extra.secondary),node("div","fast-form-message"));form.method="post";form.action="/api/__migration-action/"+action;
+ const key=draftKey(form,action,route);
+ restoreDraft(key,form);
+ form.addEventListener("input",()=>saveDraft(key,form));
+ form.addEventListener("change",()=>saveDraft(key,form));
  let busy=false;
  form.addEventListener("submit",async event=>{
    event.preventDefault();if(busy)return;busy=true;
+   const startedAt=location.hash,startedSequence=sequence;saveDraft(key,form);const sentDraft=key&&formDrafts.get(key);
+   const stillCurrent=()=>location.hash===startedAt&&sequence===startedSequence&&form.isConnected;
    const selected=event.submitter?.dataset.action||action,fields={};
+   if(selected==="signOutAction"){formDrafts.clear();pendingRequests.clear();returnAfterLogin=null;}
    for(const [name,value] of new FormData(form))if(typeof value==="string")fields[name]=value;
+   let operation=null;
+   if(key&&idempotentActions.has(selected)){
+    const signature=JSON.stringify(fields),previous=pendingRequests.get(key);
+    operation=previous&&Date.now()-previous.at<DRAFT_TTL&&previous.signature===signature?previous:{signature,id:crypto.randomUUID(),at:Date.now()};
+    pendingRequests.delete(key);pendingRequests.set(key,operation);fields.requestId=operation.id;
+    for(const [k,v] of pendingRequests)if(Date.now()-v.at>DRAFT_TTL)pendingRequests.delete(k);
+    while(pendingRequests.size>40||JSON.stringify([...pendingRequests]).length>150000)pendingRequests.delete(pendingRequests.keys().next().value);
+   }
    const controls=[...form.querySelectorAll("button,input,textarea,select")].filter(e=>!e.disabled);controls.forEach(e=>e.disabled=true);form.setAttribute("aria-busy","true");
    const message=form.querySelector(".fast-form-message");message.replaceChildren(toast("처리 중…","success"));
    try{
      const response=await fetch("/api/__migration-action/"+selected,{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"manual",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({...(route?.projectId?{projectId:route.projectId}:{}),...(route?.publicSlug?{publicSlug:route.publicSlug}:{}),fields})});
-     if(response.status===401){location.assign("/fast#login");return;}
+     if(response.status===401){if(stillCurrent())requestReauthentication();return;}
      if(!response.ok){message.replaceChildren(toast(response.status===403?"권한이 없거나 요청이 만료되었습니다.":"요청을 완료하지 못했습니다. 다시 시도해 주세요."));return;}
-     const data=await response.json(),target=navigationTarget(data.redirect)||providerRedirect(data.redirect,selected);
+     const data=await response.json();let target=navigationTarget(data.redirect)||providerRedirect(data.redirect,selected);
+     const redirectUrl=target?new URL(target,location.origin):null;
+     const failed=Boolean(data.error||redirectUrl?.searchParams.has("error")||redirectUrl?.hash.includes("?error=")||redirectUrl?.hash.includes("&error="));
+     if(failed&&redirectUrl?.hash.includes("error=project-access")&&route?.projectId)for(const map of [formDrafts,pendingRequests])for(const k of map.keys()){if(JSON.parse(k)[1]===route.projectId)map.delete(k);}
+     if(!failed&&key&&formDrafts.get(key)===sentDraft)formDrafts.delete(key);
+     if(!failed&&operation&&pendingRequests.get(key)===operation)pendingRequests.delete(key);
+     if(selected==="signOutAction"&&!failed){formDrafts.clear();pendingRequests.clear();returnAfterLogin=null;}
+     if(!stillCurrent())return;
+     if(selected==="signInAction"&&!failed&&returnAfterLogin&&target&&!target.startsWith("/fast#login")){target="/fast"+returnAfterLogin;returnAfterLogin=null;}
      if(data.redirect&&!target){message.replaceChildren(toast("안전하지 않은 이동 주소가 반환되었습니다."));return;}
      if(target){const u=new URL(target,location.origin);if(u.href===location.href){render();return;}location.assign(target);return;}
      if(data.error){message.replaceChildren(toast("요청을 완료하지 못했습니다. 입력을 다시 확인해 주세요."));return;}
@@ -360,7 +419,7 @@ function providerPreview(provider,config,r,resource){
   refresh.disabled=true;result.replaceChildren(toast("읽는 중…","success"));
   try{
    const response=await fetch("/api/projects/"+r.projectId+"/integrations/"+provider+"/"+config.read+"?linkId="+encodeURIComponent(resource.id),{method:"GET",credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"},redirect:"manual"});
-   if(response.status===401){location.assign("/fast#login");return;}if(!response.ok)throw new Error("unavailable");
+   if(response.status===401){if(stillCurrent())requestReauthentication();return;}if(!response.ok)throw new Error("unavailable");
    const payload=await response.json();
    if(provider==="github"){
     const rows=list(payload.observations).sort((a,b)=>Number(Boolean(b.triage?.shouldPromote))-Number(Boolean(a.triage?.shouldPromote)));
@@ -422,7 +481,7 @@ function publicFeedback(data,r){
  const p=data.project,requests=list(data.requests),feedbacks=list(data.feedbacks),decisionTitles=new Map(list(data.decisions).map(d=>[d.change_card_id,d.title]));
  const cards=requests.map(req=>{
    const replies=feedbacks.filter(f=>f.feedback_request_id===req.feedback_request_id);
-   const form=data.signedIn?formAction("submitExternalFeedbackAction",r,[hidden("feedbackRequestId",req.feedback_request_id),field("body","Feedback","",{rows:5,max:4000,required:true}),checkbox("testerInterest","테스트 참여에 관심이 있습니다."),node("p","muted","작성자 이메일·인증 ID는 공개 화면에 노출되지 않습니다.")],"내부 검토로 보내기"):scout("empty","로그인하면 피드백을 남길 수 있습니다.",button("#login?next="+encodeURIComponent("/p/"+r.publicSlug+"/feedback"),"로그인"));
+   const form=data.signedIn?formAction("submitExternalFeedbackAction",r,[hidden("feedbackRequestId",req.feedback_request_id),field("body","Feedback","",{rows:5,max:4000,required:true}),checkbox("testerInterest","테스트 참여에 관심이 있습니다."),node("p","muted","작성자의 이메일·내부 ID는 공개되지 않습니다. 작성 내용은 해당 프로젝트 작성자가 공개 선택할 수 있으므로 개인정보나 비밀정보를 넣지 마세요.")],"내부 검토로 보내기"):scout("empty","로그인하면 피드백을 남길 수 있습니다.",button("#login?next="+encodeURIComponent("/p/"+r.publicSlug+"/feedback"),"로그인"));
    const repliesView=replies.length?node("ul","fast-scout-compactList",replies.map(f=>node("li","fast-scout-compactItem",meta(f.author_display,date(f.created_at),f.tester_interest?"Tester interest":""),node("p","note-body",f.body)))):scout("empty","아직 Builder가 공개 선택한 응답이 없습니다.");
    return scout("mapCard",scout("sectionHead",node("div","",node("p","section-kicker","Feedback request"),node("h2","",req.title),node("p","fast-scout-summary",req.question),req.context&&node("p","section-help",req.context)),node("div","header-actions",badge("Open","success"),meta(req.change_card_id?decisionTitles.get(req.change_card_id)||"Public Decision":"Project 전체",date(req.created_at)),id(req.change_card_id)&&button(decisionHash(publicHash("public",r.publicSlug),req.change_card_id),"Decision 보기",true))),scout("whyGrid",scout("detail",node("strong","","나의 관점 남기기"),form),scout("detail",node("strong","","Builder가 공개 선택한 응답"),repliesView)));
  });
@@ -430,7 +489,7 @@ function publicFeedback(data,r){
 }
 function loginPage(r){
  const next=r.query?.get("next"),nextMatch=typeof next==="string"?next.match(/^\/p\/([^/]+)(\/feedback)?$/i):null,safeSlug=nextMatch?decodeSlug(nextMatch[1]):null,safeNext=safeSlug?"/p/"+encodeURIComponent(safeSlug)+(nextMatch[2]||""):"",scoutFlow=Boolean(safeNext);
- return node("main","public-shell",node("section","public-card narrow",link("public-brand","/",node("span","brand-mark","BM"),"BuildMap"),node("div","auth-title",node("p","eyebrow",scoutFlow?"Scout account":"Builder account"),node("h1","",scoutFlow?"피드백을 남기기 위해 로그인":"다시 판단 흐름으로 돌아가기"),node("p","",scoutFlow?"External Feedback은 로그인 사용자만 작성할 수 있으며 제출 내용은 먼저 Builder 내부 검토로 들어갑니다.":"로그인하거나 새 Builder 계정을 만드세요.")),loginStatus(r),
+ return node("main","public-shell",node("section","public-card narrow",link("public-brand","/",node("span","brand-mark","BM"),"BuildMap"),node("div","auth-title",node("p","eyebrow",scoutFlow?"Scout account":"Builder account"),node("h1","",scoutFlow?"피드백을 남기기 위해 로그인":"다시 판단 흐름으로 돌아가기"),node("p","",scoutFlow?"External Feedback은 로그인 사용자만 작성할 수 있으며 제출 내용은 먼저 Builder 내부 검토로 들어갑니다.":"로그인하거나 새 Builder 계정을 만드세요.")),loginStatus(r),returnAfterLogin?toast("로그인하면 이전 화면으로 돌아갑니다.","success"):null,
    formAction("signInAction",r,[safeNext&&hidden("next",safeNext),field("email","이메일","",{type:"email",required:true,autocomplete:"email"}),field("password","비밀번호","",{type:"password",min:8,required:true,autocomplete:"current-password"}),node("div","row",submit("로그인",false,"signInAction"),submit("회원가입",true,"signUpAction"))],null)));
 }
 
@@ -451,7 +510,15 @@ function parseRoute(){
 function statusView(message,detail,action){
   return node("main","public-shell",node("section","public-card narrow stack",link("public-brand","#dashboard",node("span","brand-mark","BM"),"BuildMap"),node("h1","",message),node("p","muted",detail),action));
 }
-function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));}
+function replaceView(view,busy=false){
+ root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));
+ if(!busy)requestAnimationFrame(()=>{
+  if(!view.isConnected)return;
+  const nav=view.querySelector("nav.project-tabs"),active=nav?.querySelector('[aria-current="page"]');
+  if(nav&&active&&nav.scrollWidth>nav.clientWidth){const a=active.getBoundingClientRect(),n=nav.getBoundingClientRect();if(a.left<n.left||a.right>n.right)nav.scrollLeft+=a.left-n.left-(nav.clientWidth-a.width)/2;}
+  const heading=view.querySelector("h1");if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
+ });
+}
 function safeError(status,route) {
   const original=route?.projectId?projectHref(route.projectId)+(route.page==="decisions"?"/decisions":""):route?.page==="projects"?"/projects":"/dashboard";
   const actions=node("div","header-actions",button("#dashboard","Dashboard",true),button(original,"기존 화면 열기",true));
@@ -467,12 +534,15 @@ async function render(){
   if(route.page==="login"){replaceView(loginPage(route));document.title="Login · BuildMap";return;}
   currentController=new AbortController();
   const controller=currentController;
-  replaceView(statusView("불러오는 중…","BuildMap · 읽기 전용"),true);
+  replaceView(statusView("불러오는 중…","BuildMap"),true);
   try{
     const response=await fetch("/api/__migration-read/"+route.page+(route.projectId?"/"+route.projectId:route.publicSlug?"/"+encodeURIComponent(route.publicSlug):""),{method:"GET",credentials:"same-origin",cache:"no-store",redirect:"manual",signal:controller.signal,headers:{"Accept":"application/json"}});
     if(number!==sequence)return;
-    if(response.status===401){location.replace("/login");return;}
-    if(!response.ok){replaceView(safeError(response.status,route));return;}
+    if(response.status===401){requestReauthentication();return;}
+    if(!response.ok){
+      if(route.projectId&&[403,404].includes(response.status))for(const map of [formDrafts,pendingRequests])for(const key of map.keys()){if(JSON.parse(key)[1]===route.projectId)map.delete(key);}
+      replaceView(safeError(response.status,route));return;
+    }
     const data=await response.json();
     if(number!==sequence)return;
     if(!data||typeof data!=="object"||Array.isArray(data))throw new Error("invalid");
@@ -487,6 +557,6 @@ async function render(){
   }catch(error){if(number===sequence&&error?.name!=="AbortError")replaceView(safeError(500,route));}
 }
 window.addEventListener("hashchange",render);
-window.addEventListener("pagehide",()=>{currentController?.abort();++sequence;replaceView(statusView("불러오는 중…","BuildMap · 읽기 전용"),true);});
+window.addEventListener("pagehide",()=>{currentController?.abort();++sequence;replaceView(statusView("불러오는 중…","BuildMap"),true);});
 window.addEventListener("pageshow",event=>{if(event.persisted)render();});
 render();
