@@ -63,7 +63,7 @@ Job id + owner + project + revision + scope + criterion/task + base SHA + adapte
 |AU-5|Pro MVP end-to-end 승인, entitlement service 결제 연동 설계 별도|사람 승인→claim→실행→검수→인수인계; 실제 과금/권한 변경은 별도 승인|
 |EM-6/EM-7·Team|기존 후속 milestone links/AI suggestions, 이후 팀 역할/공동 검수/감사|별도 제품 승인; Free/Pro 개인 기능 출시의 전제 아님|
 
-초기 MVP는 EM-1~5 Free + AU-1~3 단일 사용자 단일 기기 단일 provider, AU-4 CI/PIE 선택 연결로 충분. 설계 후 첫 독립 코드는 순수 엔진과 권한·검수함 정책 fixture만(실제 UI/API/DB/Runner/과금 이전 단계), 기존 앱 wiring 없음. 이후 격리 PG migration/RLS, read/write Edge route, UI 순서. 관련 source는 docs/execution-map/TECHNICAL_ROADMAP.md 기존 EM-0~7 번호와 의미 유지. 실제 설치·기능·승인 검증 없이 단계 DONE 표기 금지. 
+초기 MVP는 EM-1~5 Free + AU-1~3 단일 사용자 단일 기기 단일 provider, AU-4 CI/PIE 선택 연결로 충분. 설계 후 첫 독립 코드는 순수 엔진과 권한·검수함 정책 fixture만(실제 UI/API/DB/Runner/과금 이전 단계), 기존 앱 wiring 없음. 이후 격리 PG migration/RLS, read/write Edge route, UI 순서. 관련 source는 docs/execution-map/TECHNICAL_ROADMAP.md 기존 EM-0~7 번호와 의미 유지. 실제 설치·기능·승인 검증 없이 단계 DONE 표기 금지.
 
 ## 7. 무료 Cloudflare 이전 별도 선행 경로
 
@@ -71,3 +71,6 @@ Job id + owner + project + revision + scope + criterion/task + base SHA + adapte
 
 운영 적용 전 현재 공식 무료 할도/실측, DB backup/reversible migration, feature flag 기본 off, core regression, 실제 사용자 검수 및 별도 승인을 확인한다.
 
+## 8. 단일 계정 공개 커뮤니티 (별도 C-track)
+
+[승인된 제품 방향](../product/UNIFIED-PROJECT-COMMUNITY-20261230.md): 별도 Scout 역할 강제하지 않고 하나의 계정으로 프로젝트 운영·공개 발전 기록 탐색·팔로우·댓글·피드백. Free 커뮤니티/Pro 자동화 구분. 실제 권한, 공개 투영과 기존 기록 보존; 별도 구현 및 운영 승인 필요.
