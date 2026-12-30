@@ -22,6 +22,7 @@ function pageArgs(q:URLSearchParams){
 function queryKeys(q:URLSearchParams,allowed:string[]){if([...q.keys()].some(k=>!allowed.includes(k))||new Set(q.keys()).size!==[...q.keys()].length)input();}
 function readCall(route:string,q:URLSearchParams):Call{
  const [name,id,extra]=route.split("/");if(extra)input();
+ if(name==="moderation"&&!id){queryKeys(q,["status","before","beforeId","limit"]);return {rpc:"community_service_reports",args:{p_status:choice(q.get("status")??"open",["open","resolved","all"]),...pageArgs(q)}}}
  if(name==="collaborations"&&!id){queryKeys(q,["before","beforeId","limit"]);return{rpc:"community_collaborations",args:pageArgs(q)}}
  if(name==="context"&&!id){queryKeys(q,[]);return{rpc:"community_get_me",args:{}}}
  if(name==="feed"&&!id){queryKeys(q,["mode","before","beforeId","limit"]);return{rpc:"community_feed",args:{p_mode:choice(q.get("mode")??"latest",["latest","following"]),...pageArgs(q)}}}
@@ -48,6 +49,7 @@ function mutation(route:string,f:Fields):Call{
  if(route==="follow"){requireKeys(f,["kind","targetId","follow"]);return call("community_follow",{p_kind:choice(f.kind,["person","project"]),p_target_id:validId(f.targetId),p_follow:bool(f.follow)})}
  if(route==="block"){requireKeys(f,["builderId","block"]);return call("community_block",{p_builder_id:validId(f.builderId),p_block:bool(f.block)})}
  if(route==="report"){requireKeys(f,["kind","id","reason"]);return call("community_report",{p_kind:choice(f.kind,["person","profile","project","update","comment"])==="person"?"profile":f.kind,p_id:validId(f.id),p_reason:str(f.reason,500)})}
+ if(route==="moderate-report"){requireKeys(f,["reportId","action"]);return call("community_service_moderate",{p_report_id:validId(f.reportId),p_action:choice(f.action,["hide","restore","dismiss"])})}
  if(route==="resolve-report"){requireKeys(f,["reportId"]);return call("community_resolve_report",{p_report_id:validId(f.reportId)})}
  if(route==="moderate-comment"){requireKeys(f,["commentId","hidden"]);return call("community_moderate_comment",{p_comment_id:validId(f.commentId),p_hidden:bool(f.hidden)})}
  throw new InputError("NOT_FOUND");
