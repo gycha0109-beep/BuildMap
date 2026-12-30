@@ -35,5 +35,13 @@ if(release){
 }
 
 fs.writeFileSync(path.join(assets,'__buildmap-fast.js'),js);
+if(release){
+ const fingerprint=(await import('node:crypto')).createHash('sha256').update(js).digest('hex').slice(0,12);
+ const assetName=`__buildmap-fast-${fingerprint}.js`;
+ for(const name of fs.readdirSync(assets))if(/^__buildmap-fast-[a-f0-9]{12}\.js$/.test(name)&&name!==assetName)fs.unlinkSync(path.join(assets,name));
+ fs.writeFileSync(path.join(assets,assetName),js);
+ const fastPath=path.join(assets,'fast.html');
+ fs.writeFileSync(fastPath,fs.readFileSync(fastPath,'utf8').replace('/__buildmap-fast.js',`/${assetName}`));
+}
 config.main='../../cloudflare-full-app-preview.ts';delete config.compatibility_flags;config.compatibility_flags=['nodejs_compat'];
 fs.writeFileSync(path.join(out,'wrangler.json'),JSON.stringify(config,null,2));console.log(release?'Prepared release assets; no deployment or writes enabled.':'Prepared full candidate on existing connected QA origin; no deployment or writes enabled.');
