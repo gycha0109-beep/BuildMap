@@ -1,0 +1,48 @@
+"use server";
+import {redirect} from "next/navigation";
+import {createClient} from "@/lib/supabase/server";
+const login=(message:string)=>"/login?message="+encodeURIComponent(message);
+export async function requestPasswordRecoveryAction(formData:FormData){
+ const email=String(formData.get("email")??"").trim();
+ if(!email||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))redirect("/login?error=recovery-email-invalid");
+ const origin=process.env.BUILDMAP_APP_ORIGIN?.trim();
+ if(origin!=="https://buildmap-connected-preview.gycha0109.workers.dev")redirect("/login?error=recovery-unavailable");
+ const sb=await createClient();
+ const result=await sb.auth.resetPasswordForEmail(email,{redirectTo:origin+"/auth/confirm?recovery=1"});
+ // Do not disclose account existence; SMTP rate/unavailability separately communicated.
+ if(result.error?.code==="over_email_send_rate_limit")redirect("/login?error=email-rate-limit");
+ redirect(login("recovery-requested"));
+}
+export async function completePasswordRecoveryAction(formData:FormData){
+ const password=String(formData.get("password")??""),confirm=String(formData.get("confirmPassword")??"");
+ if(password.length<8||password.length>128||password!==confirm)redirect("/login?error=recovery-password-invalid&message=password-recovery");
+ const sb=await createClient(),auth=await sb.auth.getUser();
+ if(auth.error||!auth.data.user)redirect("/login?error=confirmation-failed");
+ const result=await sb.auth.updateUser({password});if(result.error)redirect("/login?error=recovery-update-failed&message=password-recovery");
+ await sb.auth.signOut();redirect(login("password-updated"));
+}
+export async function submitAccountServiceRequestAction(formData:FormData){
+ const category=String(formData.get("category")??""),body=String(formData.get("body")??"").trim();
+ if(!["help","privacy","account-deletion"].includes(category)||!body||body.length>2000||category==="account-deletion"&&formData.get("confirm")!=="request")redirect("/dashboard?error=account-request-invalid");
+ const sb=await createClient(),auth=await sb.auth.getUser();if(!auth.data.user)redirect("/login");
+ const result=await sb.rpc("submit_my_account_service_request",{p_category:category,p_body:body});
+ if(result.error||result.data!==true)redirect("/dashboard?error=account-request-limit");
+ redirect("/dashboard?updated=account-request-received");
+}
+export async function verifyAuthEmailOtpAction(formData:FormData){
+ const email=String(formData.get("email")??"").trim(),token=String(formData.get("token")??"").trim(),purpose=String(formData.get("purpose")??"");
+ const message=purpose==="recovery"?"recovery-requested":"check-email";
+ if(!email||email.length>254||!/^\d{6}$/.test(token)||!["signup","recovery"].includes(purpose))redirect("/login?error=otp-invalid&message="+message);
+ const sb=await createClient(),result=await sb.auth.verifyOtp({email,token,type:purpose==="recovery"?"recovery":"signup"});
+ if(result.error||!result.data.user||!result.data.session)redirect("/login?error=otp-invalid&message="+message);
+ if(purpose==="recovery")redirect(login("password-recovery"));
+ // Dashboard bootstraps the new authenticated Builder in the usual owner-scoped flow.
+ redirect("/dashboard");
+}
+export async function resendSignupOtpAction(formData:FormData){
+ const email=String(formData.get("email")??"").trim();
+ if(!email||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))redirect("/login?error=missing-fields&message=check-email");
+ const sb=await createClient(),result=await sb.auth.resend({type:"signup",email});
+ if(result.error?.code==="over_email_send_rate_limit")redirect("/login?error=email-rate-limit&message=check-email");
+ redirect(login("check-email"));
+}

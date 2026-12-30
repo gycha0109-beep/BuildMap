@@ -3,7 +3,7 @@ import type { createServerClient } from "@supabase/ssr";
 type Client = ReturnType<typeof createServerClient>;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const projectFields = "id,title,one_line_description,lifecycle_status,visibility_status,updated_at";
-const decisionFields = "id,card_type,title,structured_summary,evidence,decision,change_content,next_check,work_status,visibility_status,sensitivity_status,importance,approved_at";
+const decisionFields = "id,card_type,title,structured_summary,evidence,decision,change_content,next_check,work_status,visibility_status,sensitivity_status,importance,approved_at,revision_of_change_card_id";
 const reviewDraftStates = ["generating", "generated", "editing"];
 const reviewCardStates = ["draft", "editing"];
 type Result = { status: number; data: unknown };

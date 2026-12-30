@@ -39,6 +39,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(loginUrl(request, "confirmation-failed", queryNext));
   }
 
+  if(type==="recovery"||code&&request.nextUrl.searchParams.get("recovery")==="1") return NextResponse.redirect(new URL("/login?message=password-recovery",request.url));
+
   const metadataNext =
     currentUser.data.user.user_metadata?.buildmap_signup_intent === "scout"
       ? safeNextPath(currentUser.data.user.user_metadata?.buildmap_return_path)
