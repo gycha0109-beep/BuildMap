@@ -26,6 +26,8 @@ function readCall(route:string,q:URLSearchParams):Call{
  if(name==="feed"&&!id){queryKeys(q,["mode","before","beforeId","limit"]);return{rpc:"community_feed",args:{p_mode:choice(q.get("mode")??"latest",["latest","following"]),...pageArgs(q)}}}
  if((name==="profiles"||name==="projects")&&!id){queryKeys(q,["q","limit"]);const value=q.get("limit")===null?20:Number(q.get("limit"));if(!Number.isInteger(value)||value<1||value>30)input();return{rpc:"community_"+name,args:{p_query:str(q.get("q")??"",100),p_limit:value}}}
  if(name==="profile"||name==="project"){queryKeys(q,[]);return{rpc:"community_"+name,args:{[name==="profile"?"p_builder_id":"p_project_id"]:validId(id)}}}
+ if(name==="profile-projects"){queryKeys(q,["before","beforeId","limit"]);return{rpc:"community_profile_projects",args:{p_builder_id:validId(id),...pageArgs(q)}}}
+ if(name==="profile-updates"){queryKeys(q,["before","beforeId","limit"]);return{rpc:"community_profile_updates",args:{p_builder_id:validId(id),...pageArgs(q)}}}
  if(name==="updates"){queryKeys(q,["before","beforeId","limit"]);return{rpc:"community_project_updates",args:{p_project_id:validId(id),...pageArgs(q)}}}
  if(name==="reports"){queryKeys(q,["limit"]);const limit=q.get("limit")===null?20:Number(q.get("limit"));if(!Number.isInteger(limit)||limit<1||limit>30)input();return{rpc:"community_project_reports",args:{p_project_id:validId(id),p_limit:limit}}}
  if(name==="comments"){queryKeys(q,["updateId","before","beforeId","limit"]);return{rpc:"community_comments",args:{p_project_id:validId(id),p_update_id:validId(q.get("updateId"),true),...pageArgs(q)}}}
@@ -69,7 +71,7 @@ export function makeCommunityHandler(env:RuntimeEnv){
    try{
     if(call.mutation){if(!env.writeEnabled&&!env.fixtureLoopback)return done(503,{error:"COMMUNITY_WRITE_PENDING"});const auth=await ctx.client.auth.getUser();if(auth.error||!auth.data.user)return done(401,{error:"AUTH_REQUIRED"});}
     const result=await ctx.client.rpc(call.rpc,call.args);
-    if(result.error){const c=result.error.code;if(c==="P0001"&&["community_follow_limit","community_update_rate_limit","community_comment_rate_limit","community_report_rate_limit"].includes(result.error.message))return done(429,{error:"RATE_LIMIT"});return done(c==="42501"?403:c==="P0002"?404:c==="23505"?409:c==="22023"||c==="23514"?400:c==="P0001"?400:502,{error:c==="42501"?"FORBIDDEN":c==="P0002"?"NOT_FOUND":c==="23505"?"CONFLICT":c==="22023"||c==="23514"||c==="P0001"?"INVALID_INPUT":"COMMUNITY_FAILED"})}
+    if(result.error){const c=result.error.code;if(c==="P0001"&&["community_follow_limit","community_update_rate_limit","community_comment_rate_limit","community_write_rate_limit","community_report_rate_limit"].includes(result.error.message))return done(429,{error:"RATE_LIMIT"});return done(c==="42501"?403:c==="P0002"?404:c==="23505"?409:c==="22023"||c==="23514"?400:c==="P0001"?400:502,{error:c==="42501"?"FORBIDDEN":c==="P0002"?"NOT_FOUND":c==="23505"?"CONFLICT":c==="22023"||c==="23514"||c==="P0001"?"INVALID_INPUT":"COMMUNITY_FAILED"})}
     if(result.data==null)return done(404,{error:"NOT_FOUND"});
     return done(200,result.data);
    }catch{return done(502,{error:"COMMUNITY_FAILED"})}

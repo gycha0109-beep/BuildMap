@@ -5,7 +5,7 @@ const idPattern='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const apiProject=new RegExp(`^/api/projects/${idPattern}/integrations/(figma/context|github/activity|notion/resource)$`,'i');
 const callbacks=new Set(['/auth/confirm','/api/integrations/figma/callback','/api/integrations/github/setup','/api/integrations/github/callback','/api/integrations/notion/callback']);
 const readPattern=new RegExp(`^/api/__migration-read/(dashboard|projects|(?:project|decisions|workspace|review|feedback|outcomes|evidence|integrations)/${idPattern}|(?:public|public-feedback)/[^/]+)$`,'i');
-const communityReadPattern=new RegExp(`^/api/community/(context|feed|profiles|projects|(?:profile|project|updates|comments|reports)/${idPattern})$`,'i');
+const communityReadPattern=new RegExp(`^/api/community/(context|feed|profiles|projects|(?:profile|profile-updates|profile-projects|project|updates|comments|reports)/${idPattern})$`,'i');
 const communityWritePattern=/^\/api\/community\/(profile-settings|project-settings|publish-update|edit-update|delete-update|follow|comment|edit-comment|delete-comment|report|block|moderate-comment|resolve-report)$/;
 const actionPattern=/^\/api\/__migration-action\/[a-zA-Z][a-zA-Z0-9]{1,100}Action$/;
 const slugOk=(s:string)=>/^[a-z0-9가-힣][a-z0-9가-힣_-]{0,200}$/i.test(s);
