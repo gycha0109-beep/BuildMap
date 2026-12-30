@@ -102,13 +102,22 @@ function projects(data) {
       surface("New project","이름만 정하고 시작하세요","생성 직후 Capture로 이동합니다. 프로젝트 설명은 필요할 때만 짧게 남기면 됩니다.",null,formAction("createProjectAction",{},[field("title","프로젝트 이름","",{max:120,required:true}),field("description","한 줄 설명 · 선택","",{rows:4,max:280})],"만들고 Capture 시작"))));
 }
 
-function projectHeader(project,route) {
+function firstDecisionActivation(project,activation){
+ if(!activation||activation.approvedCount!==0)return null;
+ const hasCapture=activation.hasCapture===true,reviewCount=count(activation.reviewCount),ready=reviewCount>0;
+ const step=(index,title,copy,state)=>node("div","fast-activation-step "+state,node("span","fast-activation-index",index),node("div","",node("strong","",title),node("span","",copy)));
+ const section=node("section","fast-activation-card",sectionHead("First decision","첫 판단 기록까지",ready?"판단 후보가 준비되었습니다. Builder가 확인하고 기록하면 첫 Decision이 완성됩니다.":hasCapture?"첫 Capture는 저장되었습니다. 직접 판단 기록 또는 AI 판단 후보를 Review에서 확인할 수 있습니다.":"프로젝트 설명을 더 작성할 필요 없습니다. 만드는 과정에서 생긴 중요한 일을 그대로 남겨 첫 Decision을 시작하세요.",ready?badge("Review "+reviewCount,"review"):badge("시작하기","primary")),
+  node("div","fast-activation-steps",step(1,"Capture",hasCapture?"첫 기록 저장됨":"무슨 일이 있었는지 적기",hasCapture?"complete":"active"),step(2,"Review",ready?"판단 후보 확인 필요":"기록을 검토하고 직접 작성 가능",ready?"active":"waiting"),step(3,"Decision","Builder가 공식 판단으로 확정","waiting")),
+  node("div","fast-activation-action",button(routeHref(ready||hasCapture?"review":"workspace",project.id),ready?"판단 후보 확인하기":hasCapture?"기록 검토 또는 직접 작성":"첫 Capture 남기기"),node("span","muted","첫 Decision이 생기면 이 가이드는 자동으로 사라집니다.")));
+ section.setAttribute("aria-label","첫 Decision 진행 상태");return section;
+}
+function projectHeader(project,route,activation) {
   const tabs=[["Overview","project"],["Capture","workspace"],["Review","review"],["Decisions","decisions"],["Evidence","evidence"],["Feedback","feedback"],["Outcomes","outcomes"],["Integrations","integrations"]].map(([title,page])=>[title,routeHref(page,project.id),page]);
   const nav=node("nav","project-tabs",tabs.map(([title,href,page])=>navLink("",title,href,page===route.page,"project-tab")));
   nav.setAttribute("aria-label","Project sections");
   const publicHref=project.visibility_status==="public"&&typeof project.public_slug==="string"&&slugOk(project.public_slug)?"/p/"+encodeURIComponent(project.public_slug):null;
   return [node("header","project-header",node("div","",node("p","eyebrow","Project"),node("h1","",project.title),node("p","project-description",text(project.one_line_description)||"설명 없음"),node("div","project-meta",badge(label(lifecycleLabels,project.lifecycle_status),"primary"),badge(label(visibilityLabels,project.visibility_status)))),
-    publicHref&&node("div","header-actions",button(publicHash("public",project.public_slug),"Public Map ↗",true))),nav];
+    publicHref&&node("div","header-actions",button(publicHash("public",project.public_slug),"Public Map ↗",true))),nav,firstDecisionActivation(project,activation)];
 }
 function decisionCard(card,compact=false) {
   const detail=(name,value)=>value?node("div","detail-block",node("span","detail-label",name),node("p","detail-value",value)):null;
@@ -137,18 +146,18 @@ function pointList(points,limit=Infinity,callback) {
   }));
 }
 function overview(data,route) {
-  const project=data.project,latest=data.latestDecision||null,points=list(data.majorTurningPoints),timeline=list(data.timelineCards),current=direction(latest);
+  const project=data.project,latest=data.latestDecision||null,points=list(data.majorTurningPointCards),pointCount=count(data.majorTurningPoints),timeline=list(data.timelineCards),current=direction(latest);
   const latestMetric=link("metric-card project-row-link",routeHref("decisions",project.id),node("span","metric-label","Latest Decision"),
     styled(node("strong","",text(latest?.title)||"아직 Decision 없음"),"fast-latest-value"),
     node("span","metric-note",date(latest?.approved_at)||"첫 공식 판단을 남겨보세요."));
   const timelineView=timeline.length?node("div","timeline",timeline.map(card=>node("div","timeline-item",date(card.approved_at)&&node("time","",date(card.approved_at)),card.importance==="major_turning_point"&&styled(node("div","",badge("주요 전환점","review")),"fast-point-gap"),node("strong","",card.title),node("p","",label(cardTypeLabels,card.card_type)," — ",direction(card)))),current&&node("div","timeline-item",node("time","","현재"),node("strong","","Current direction"),node("p","",current))):
     empty("아직 Decision Timeline이 비어 있습니다.","Capture에서 중요한 판단을 남기면 프로젝트의 변화 흐름이 만들어집니다.");
-  return node("div","page-stack",projectHeader(project,route),rowHead("Project overview","프로젝트가 여기까지 온 이유","현재 방향과 그 방향을 만든 주요 Decision을 한눈에 확인합니다.",button(routeHref("workspace",project.id),"Capture 남기기")),
+  return node("div","page-stack",projectHeader(project,route,data.activation),rowHead("Project overview","프로젝트가 여기까지 온 이유","현재 방향과 그 방향을 만든 주요 Decision을 한눈에 확인합니다.",button(routeHref("workspace",project.id),"Capture 남기기")),
     currentDirection(latest,project.id,true),
-    node("div","form-grid-3",latestMetric,metric("Open Review",count(data.reviewCount),data.reviewCount>0?"Builder 확인이 필요한 판단 후보":"검토 대기 항목 없음",routeHref("review",project.id)),metric("Major Turning Points",points.length,"프로젝트 방향을 크게 바꾼 공식 판단",routeHref("decisions",project.id))),
+    node("div","form-grid-3",latestMetric,metric("Open Review",count(data.reviewCount),data.reviewCount>0?"Builder 확인이 필요한 판단 후보":"검토 대기 항목 없음",routeHref("review",project.id)),metric("Major Turning Points",pointCount,"프로젝트 방향을 크게 바꾼 공식 판단",routeHref("decisions",project.id))),
     node("div","overview-grid",surface("Project map preview","How this project got here","최근 공식 판단을 오래된 순서부터 현재 방향까지 이어서 봅니다.",button(routeHref("decisions",project.id),"전체 Project Map",true),timelineView),
       styled(node("div","page-stack",surface("Latest decision","최근 공식 판단","",null,latest?decisionCard(latest,true):empty("아직 승인된 판단이 없습니다.","Review에서 AI Candidate를 확인하고 Decision으로 기록하세요.")),
-        surface("Major turning points","주요 전환점","",badge(points.length,"review"),pointList(points,4)),
+        surface("Major turning points","주요 전환점","",badge(pointCount,"review"),pointList(points,4)),
         surface("Project context","현재 문제","",button(routeHref("workspace",project.id),"Context 열기",true),data.problem?node("div","",node("p","detail-value",data.problem.current_text),date(data.problem.updated_at)&&styled(meta("마지막 저장 "+date(data.problem.updated_at)),"fast-context-date")):empty("현재 문제는 선택 입력입니다.","필요할 때 Project Context에서 문제와 가설을 보완할 수 있습니다."))),"fast-side-gap")));
 }
 
@@ -169,7 +178,7 @@ function decisions(data,route) {
     styled(node("div","page-stack",surface("Major turning points","큰 방향 전환만 빠르게 보기","전체 기록을 읽기 전에 프로젝트의 큰 변곡점부터 훑을 수 있습니다.",badge(points.length,"review"),pointList(points,Infinity,cardId=>document.getElementById("decision-"+cardId)?.scrollIntoView({behavior:"smooth",block:"start"}))),
       surface("Latest decision","현재 방향을 만든 마지막 판단","",null,decisionCard(latest,true))),"fast-side-gap"))]:
     empty("아직 공식 판단이 없습니다.","Review에서 판단 후보를 확인하고 기록하면 프로젝트의 Decision History가 여기서 시작됩니다.",button(routeHref("review",project.id),"Review 열기"));
-  return node("div","page-stack",projectHeader(project,route),rowHead("Project map","왜 지금 이렇게 되었는가","공식 Decision을 오래된 순서부터 현재 방향까지 이어서 읽습니다. 큰 방향 전환은 주요 전환점으로 따로 표시합니다.",node("div","header-actions",badge(rows.length+" decisions","success"),badge(points.length+" turning points","review"),button(routeHref("review",project.id),"Review",true))),publication,history);
+  return node("div","page-stack",projectHeader(project,route,data.activation),rowHead("Project map","왜 지금 이렇게 되었는가","공식 Decision을 오래된 순서부터 현재 방향까지 이어서 읽습니다. 큰 방향 전환은 주요 전환점으로 따로 표시합니다.",node("div","header-actions",badge(rows.length+" decisions","success"),badge(points.length+" turning points","review"),button(routeHref("review",project.id),"Review",true))),publication,history);
 }
 
 const HYPOTHESIS={assumed:"가정",validating:"검증 중",partially_validated:"부분 검증",validated:"검증됨",refuted:"반박됨",held:"보류"};
@@ -179,6 +188,7 @@ const decodeSlug=v=>{try{const decoded=decodeURIComponent(v);return slugOk(decod
 const safeExternal=v=>{try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password?u.href:null}catch{return null}};
 function providerUrl(provider,value){const raw=safeExternal(value);if(!raw)return null;const u=new URL(raw);const host=u.hostname.toLowerCase();if(provider==="github"&&host==="github.com"&&/^\/[^/]+\/[^/]+(?:\/.*)?$/.test(u.pathname))return raw;if(provider==="notion"&&(host==="notion.so"||host.endsWith(".notion.so")||host==="notion.site"||host.endsWith(".notion.site")))return raw;if(provider==="figma"&&(host==="figma.com"||host==="www.figma.com"))return raw;return null;}
 const publicHash=(page,slug)=>"#"+page+"/"+encodeURIComponent(slug);
+const decisionHash=(route,cardId)=>route+(id(cardId)?"?decision="+encodeURIComponent(cardId):"");
 const projectPage=(page,p)=>routeHref(page,p);
 function toast(message,tone="error"){const el=node("div","alert "+tone,message);el.setAttribute("role","status");return el;}
 function field(name,title,value="",opts={}){
@@ -248,10 +258,11 @@ function formAction(action,route,children,labelText,extra={}){
  return form;
 }
 const miniForm=(action,r,values,title,secondary=true)=>formAction(action,r,Object.entries(values).map(([k,v])=>hidden(k,v)),title,{cls:"fast-inline-form",secondary});
+const loginStatus=(r)=>{const code=r.query?.get("error"),messages={"missing-fields":"이메일과 비밀번호를 모두 입력해 주세요.","invalid-credentials":"로그인 정보를 확인해 주세요.","email-not-confirmed":"이메일 인증이 필요합니다. 받은 확인 메일에서 인증을 완료해 주세요.","email-rate-limit":"기본 메일 발송 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.","profile-bootstrap":"계정 프로필을 준비하지 못했습니다. 다시 시도해 주세요.","password-length":"비밀번호는 8자 이상이어야 합니다.","signup-failed":"회원가입을 완료하지 못했습니다.","confirmation-failed":"이메일 확인 링크가 유효하지 않거나 만료되었습니다."};return code&&Object.hasOwn(messages,code)?toast(messages[code]):r.query?.get("message")==="check-email"?toast("확인 이메일을 보냈습니다. 이메일 인증 후 다시 접속해 주세요.","success"):null;};
 const optionalStatus=(route)=>route.query?.get("error")?toast("요청을 완료하지 못했습니다. 입력과 권한을 확인해 주세요."):route.query?.get("updated")||route.query?.get("message")?toast("요청을 처리했습니다.","success"):null;
 function workspace(data,r){
  const captures=list(data.captures),hypotheses=list(data.hypotheses),problem=data.problem;
- return node("div","page-stack",projectHeader(data.project,r),optionalStatus(r),
+ return node("div","page-stack",projectHeader(data.project,r,data.activation),optionalStatus(r),
    node("section","editor-card",sectionHead("Capture","지금 프로젝트에서 무슨 일이 있었나요?","구현 중 발견, 사용자 반응, 고민, 방향 변경을 그대로 적으세요. 원문은 AI 처리 전에 먼저 보존됩니다.",badge("AI triage","ai")),
      formAction("captureAndAssessAction",r,[field("body","Capture","",{rows:7,max:10000,required:true,placeholder:"구현 과정에서 생긴 발견과 판단을 그대로 기록하세요."}),node("p","muted","단순 작업은 보관하고, 의미 있는 판단만 Review로 올립니다.")],"정리하기")),
    surface("Recent captures","최근 기록","",button(projectPage("review",r.projectId),"Review 열기",true),
@@ -278,7 +289,7 @@ function review(data,r){
      formAction("finalizeAiCandidateAction",r,[hidden("draftId",d.id),node("div","form-grid-2",selectField("suggestedType","판단 유형",Object.entries(cardTypeLabels),d.suggested_type||"decision_changed"),field("suggestedTitle","제목",d.suggested_title,{max:500,required:true})),field("structuredSummary","요약",d.structured_summary,{rows:4,max:10000,required:true}),node("div","form-grid-2",field("evidence","근거",d.evidence,{rows:4,max:10000}),field("decision","판단",d.decision,{rows:4,max:10000}),field("changeContent","변경",d.change_content,{rows:4,max:10000}),field("nextCheck","다음 확인",d.next_check,{rows:4,max:10000})),
       node("div","form-grid-3",selectField("problemDefinitionId","문제 정의",[["","연결하지 않음"],...(problem?[ [problem.id,problem.current_text] ]:[])],""),selectField("hypothesisId","가설",[["","연결하지 않음"],...hypotheses.map(h=>[h.id,h.statement])],""),selectField("importance","중요도",[["normal","일반"],["major_turning_point","주요 전환점"]],"normal"))],"수정 후 Decision 확정"));
  };
- return node("div","page-stack",projectHeader(data.project,r),rowHead("Review","판단 후보를 확인하세요","AI가 중요하다고 제안한 판단 후보만 검토하고 공식 기록으로 확정합니다.",button(projectPage("workspace",r.projectId),"Capture",true)),optionalStatus(r),
+ return node("div","page-stack",projectHeader(data.project,r,data.activation),rowHead("Review","판단 후보를 확인하세요","AI가 중요하다고 제안한 판단 후보만 검토하고 공식 기록으로 확정합니다.",button(projectPage("workspace",r.projectId),"Capture",true)),optionalStatus(r),
    !manual.length&&!candidates.length&&!pending.length?empty("검토할 판단 후보가 없습니다.","Capture 또는 External Feedback에서 새로운 판단을 남겨보세요.",button(projectPage("workspace",r.projectId),"Capture 남기기")):null,
    retry.length?surface("Retry","AI 처리 다시 시도","원문은 보존되어 있습니다. 필요할 때 다시 AI 판단을 요청하세요.",badge(retry.length,"review"),node("div","page-stack",retry.map(c=>node("article","record-card",node("div","record-card-body",badge("원문 보존됨","review"),node("p","note-body",c.body),miniForm("assessExistingCaptureAction",r,{roughNoteId:c.id},"AI 처리 다시 시도")))))):null,
    manual.length?surface("Manual Decision","직접 판단 기록하기","AI 이용 한도가 끝났거나 보류된 기록도 직접 정리할 수 있습니다. 원문은 보존되고 확정 전에는 비공개 초안입니다.",badge(manual.length),node("div","page-stack",manual.map(c=>node("article","record-card",node("div","record-card-body",badge("직접 작성"),node("p","note-body",c.body),node("details","",node("summary","","직접 Decision 초안 작성"),formAction("createManualDecisionAction",r,[hidden("roughNoteId",c.id),node("div","form-grid-2",selectField("suggestedType","판단 유형",Object.entries(cardTypeLabels),"decision_changed"),field("suggestedTitle","제목","",{max:500,required:true})),field("structuredSummary","요약","",{rows:4,max:10000,required:true}),node("div","form-grid-2",field("evidence","근거","",{rows:3,max:10000}),field("decision","판단","",{rows:3,max:10000}),field("changeContent","무엇이 바뀌었나","",{rows:3,max:10000}),field("nextCheck","다음에 확인할 점","",{rows:3,max:10000})),node("div","form-grid-3",selectField("problemDefinitionId","문제 정의",[["","연결하지 않음"],...(problem?[[problem.id,problem.current_text]]:[])],""),selectField("hypothesisId","가설",[["","연결하지 않음"],...hypotheses.map(h=>[h.id,h.statement])],""),selectField("importance","중요도",[["normal","일반"],["major_turning_point","주요 전환점"]],"normal"))],"비공개 초안 저장"))))))):null,
@@ -288,8 +299,8 @@ function review(data,r){
 function feedback(data,r){
  const requests=list(data.requests),feedbacks=list(data.feedbacks),captures=list(data.captures),cards=list(data.cards);
  const targets=[["project","프로젝트 전체"],...cards.filter(c=>c.work_status==="approved"&&c.visibility_status==="published"&&c.sensitivity_status==="normal").map(c=>["decision:"+c.id,c.title])];
- return node("div","page-stack",projectHeader(data.project,r),rowHead("External Feedback","외부 관점을 요청하고 내부에서 검토하세요","Scout 응답은 Builder의 내부 검토를 거쳐 필요할 때만 공식 근거로 남깁니다.",button(projectPage("outcomes",r.projectId),"Outcomes",true)),optionalStatus(r),
-   node("section","editor-card",sectionHead("Feedback request","Builder가 확인하고 싶은 질문","공식 Decision이나 프로젝트에 관한 외부 관점을 요청합니다."),
+ return node("div","page-stack",projectHeader(data.project,r,data.activation),rowHead("External Feedback","외부 관점을 요청하고 내부에서 검토하세요","Scout 응답은 Builder의 내부 검토를 거쳐 필요할 때만 공식 근거로 남깁니다.",node("div","header-actions",badge(feedbacks.filter(f=>f.review_status==="new").length+" new feedback","review"),data.project.visibility_status==="public"&&slugOk(data.project.public_slug)?button(publicHash("public-feedback",data.project.public_slug),"Scout 화면 열기 ↗",true):null,button(projectPage("outcomes",r.projectId),"Outcomes",true))),optionalStatus(r),
+   data.project.visibility_status!=="public"?surface("Public boundary","먼저 Project Map을 공개해야 합니다.","공개 Project Map 안에서만 Scout에게 질문할 수 있습니다.",button(projectPage("decisions",r.projectId),"Public Map 설정",true)):node("section","editor-card",sectionHead("Feedback request","Builder가 확인하고 싶은 질문","공식 Decision이나 프로젝트에 관한 외부 관점을 요청합니다."),
      formAction("createFeedbackRequestAction",r,[field("title","요청 제목","",{max:160,required:true}),field("question","질문","",{rows:4,max:1600,required:true}),field("context","맥락 · 선택","",{rows:3,max:2500}),selectField("target","연결 대상",targets,"project")],"Feedback Request 만들기")),
    surface("Feedback inbox","외부 피드백 검토","제출된 응답의 검토 상태와 공개 여부를 직접 관리합니다.",badge(feedbacks.length,"review"),
      requests.length?node("div","page-stack",requests.map(req=>{
@@ -301,14 +312,14 @@ function feedback(data,r){
            return node("div","subpanel",node("div","row",badge(label(FEEDBACK,f.review_status),"review"),f.tester_interest&&badge("Tester interest","primary"),badge(f.visibility_status==="public_selected"?"Public selected":"Internal review")),
              node("p","note-body",f.body),meta(date(f.created_at),f.feedback_type),
              formAction("setFeedbackReviewStatusAction",r,[hidden("feedbackId",f.id),selectField("reviewStatus","검토 상태",Object.entries(FEEDBACK),f.review_status)],"상태 저장",{secondary:true}),
-             node("div","header-actions",capture?badge("Capture 보존됨","success"):miniForm("captureFeedbackAsEvidenceAction",r,{feedbackId:f.id},"Capture as evidence",false),miniForm("setFeedbackVisibilityAction",r,{feedbackId:f.id,visibility:f.visibility_status==="public_selected"?"internal_review":"public_selected"},f.visibility_status==="public_selected"?"공개에서 내리기":"공개 선택")));
+             node("div","header-actions",capture?button(projectPage("review",r.projectId),"Review에서 Capture 확인",true):miniForm("captureFeedbackAsEvidenceAction",r,{feedbackId:f.id},"Capture as evidence",false),miniForm("setFeedbackVisibilityAction",r,{feedbackId:f.id,visibility:f.visibility_status==="public_selected"?"internal_review":"public_selected"},f.visibility_status==="public_selected"?"공개에서 내리기":"공개 선택")));
          })):empty("아직 응답이 없습니다.","외부 응답이 제출되면 이곳에 표시됩니다.")));
      })):empty("아직 Feedback Request가 없습니다.","질문을 만들어 Scout 관점을 요청하세요.")));
 }
 function outcomes(data,r){
  const requests=list(data.requests),feedbacks=list(data.feedbacks),captures=list(data.captures),drafts=list(data.drafts),cards=list(data.cards);
  const open=feedbacks.filter(f=>["new","reviewing"].includes(f.review_status)).length;
- return node("div","page-stack",projectHeader(data.project,r),rowHead("Feedback outcomes","외부 피드백이 어떤 결과로 이어졌는가","Feedback → Capture → AI Candidate → 공식 Decision의 연결과 결과를 확인합니다.",button(projectPage("feedback",r.projectId),"Feedback",true)),optionalStatus(r),
+ return node("div","page-stack",projectHeader(data.project,r,data.activation),rowHead("Feedback outcomes","외부 피드백이 어떤 결과로 이어졌는가","Feedback → Capture → AI Candidate → 공식 Decision의 연결과 결과를 확인합니다.",button(projectPage("feedback",r.projectId),"Feedback",true)),optionalStatus(r),
   node("div","metric-grid",metric("Unresolved",open,"검토 또는 결정 대기"),metric("Reflected",feedbacks.filter(f=>f.review_status==="reflected").length,"판단에 반영"),metric("Not reflected",feedbacks.filter(f=>f.review_status==="not_reflected").length,"반영하지 않음")),
   surface("Outcome tracking","Feedback 결과 기록","Builder가 직접 결과를 선택합니다. 연결만으로 반영되었다고 판단하지 않습니다.",badge(feedbacks.length,"primary"),
    feedbacks.length?node("div","page-stack",feedbacks.map(f=>{
@@ -326,7 +337,7 @@ function evidence(data,r){
  const byCapture=new Map(captures.map(c=>[c.id,c])),bySource=new Map(sources.map(c=>[c.rough_note_id,c])),byFeedback=new Map(feedbacks.map(c=>[c.id,c])),byRequest=new Map(requests.map(c=>[c.id,c]));
  const invalid=new Set(Array.isArray(data.invalidSourceCaptureIds)?data.invalidSourceCaptureIds:[]);
  const withCapture=decisionsRows.filter(c=>byCapture.has(c.rough_note_id)).length,withFeedback=decisionsRows.filter(c=>c.linked_feedback_id||byCapture.get(c.rough_note_id)?.source_feedback_id).length,withSource=decisionsRows.filter(c=>bySource.has(c.rough_note_id)).length;
- return node("div","page-stack",projectHeader(data.project,r),rowHead("Evidence traceability","이 Decision은 무엇을 근거로 만들어졌는가","공식 Decision에서 원본 Capture, External Feedback, 검증 가능한 provider source까지 역추적합니다.",node("div","header-actions",badge(decisionsRows.length+" decisions","success"),badge(withCapture+" captures","primary"),badge(withFeedback+" external feedback","review"),badge(withSource+" provider sources","primary"))),
+ return node("div","page-stack",projectHeader(data.project,r,data.activation),rowHead("Evidence traceability","이 Decision은 무엇을 근거로 만들어졌는가","공식 Decision에서 원본 Capture, External Feedback, 검증 가능한 provider source까지 역추적합니다.",node("div","header-actions",badge(decisionsRows.length+" decisions","success"),badge(withCapture+" captures","primary"),badge(withFeedback+" external feedback","review"),badge(withSource+" provider sources","primary"))),
   surface("Authority boundary","Builder-only provenance","원본 Capture, Feedback 내부 상태, provider source metadata는 Public Project Map에 추가하지 않습니다.",badge("Private read-side"),node("div","detail-grid",node("div","detail-block",node("span","detail-label","기록된 Evidence"),node("p","detail-value",decisionsRows.filter(c=>text(c.evidence).trim()).length+"개 Decision에 근거 요약이 있습니다.")),node("div","detail-block",node("span","detail-label","Source record"),node("p","detail-value","서버에서 검증된 실제 연결만 provenance로 표시합니다.")))),
   data.sourceIntegrityIssue&&toast("검증되지 않은 provider source가 있습니다. 검증된 출처로 표시하지 않습니다."),data.sourceReadError&&toast("일부 provenance source를 읽지 못했습니다."),
   decisionsRows.length?node("div","page-stack",decisionsRows.map((d,i)=>{
@@ -369,7 +380,7 @@ function providerPreview(provider,config,r,resource){
 function integrations(data,r){
  const migration=data.providerMigrationMode||"legacy",native=data.providerNativeEnabled===true,staged=r.query?.get("updated"),stagedProvider=staged==="figma-v2-staged"?"figma":staged==="notion-v2-staged"?"notion":null;
  const generationId=r.query?.get("generationId"),stagedLink=r.query?.get("linkId");
- return node("div","page-stack",projectHeader(data.project,r),rowHead("Integrations","프로젝트와 외부 도구를 연결하세요","저장한 URL과 검증된 읽기 권한은 분리됩니다. 외부 서비스에 쓰기 작업을 하지 않습니다."),optionalStatus(r),
+ return node("div","page-stack",projectHeader(data.project,r,data.activation),rowHead("Integrations","프로젝트와 외부 도구를 연결하세요","저장한 URL과 검증된 읽기 권한은 분리됩니다. 외부 서비스에 쓰기 작업을 하지 않습니다."),optionalStatus(r),
   (migration==="staged"||native)&&stagedProvider&&id(generationId)&&id(stagedLink)&&list(data[providers[stagedProvider].links]).some(x=>x.id===stagedLink)?surface("Authorization staged","Verify and activate separate authorization","The existing authorization is retained. Verify the same resource again before activation.",miniForm(providers[stagedProvider].begin,r,{linkId:stagedLink,generationId},"Verify and activate",false)):null,
   migration!=="legacy"&&toast("New authorization migration. Historical bindings are preserved; reconnect and activation are separate."),
   Object.entries(providers).map(([provider,config])=>{
@@ -393,33 +404,33 @@ function publicFrame(project,feedbackMode,body){
  return node("main","fast-scout-shell",scout("frame",scout("topbar",link("fast-scout-brand",feedbackMode?publicHash("public",project.public_slug):"/",node("span","brand-mark","BM"),"BuildMap"),node("span","fast-scout-scoutLabel",feedbackMode?"External Feedback · Scout view":"Public Project Map · Scout view")),
     scout("projectHeader",scout("projectMeta",badge(label(lifecycleLabels,project.lifecycle_status)||"Public","primary"),node("span","",project.builder_display_name),project.last_activity_at&&node("span","","마지막 변화 "+date(project.last_activity_at))),
     node("h1","",feedbackMode?"Builder가 외부 관점을 요청한 질문":project.title),node("p","fast-scout-projectLead",feedbackMode?project.title+"에 대한 피드백은 Builder의 내부 검토로 전달됩니다.":project.one_line_description)),body,
-    node("footer","fast-scout-footer","BuildMap · Builder가 선택해 공개한 기록입니다.")));
+    node("footer","fast-scout-footer","BuildMap · Builder가 선택해 공개한 기록입니다.",project.builder_bio&&node("span","",project.builder_bio))));
 }
 function publicProject(data,r){
  const p=data.project,rows=list(data.decisions),latest=rows.at(-1),points=rows.filter(c=>c.importance==="major_turning_point"),links=list(data.links),current=direction(latest);
  const details=(name,value)=>value&&scout("detail",node("span","detail-label",name),node("p","",value));
- const card=c=>node("article","fast-scout-decisionCard",scout("decisionMeta",badge(label(cardTypeLabels,c.card_type)),c.importance==="major_turning_point"&&badge("주요 전환점","review"),meta(date(c.approved_at))),node("h3","",c.title),node("p","fast-scout-summary",c.structured_summary),scout("whyGrid",details("근거",c.evidence),details("판단",c.decision),details("변경",c.change_content),details("다음 확인",c.next_check)));
+ const card=c=>{const el=node("article","fast-scout-decisionCard",scout("decisionMeta",badge(label(cardTypeLabels,c.card_type)),c.importance==="major_turning_point"&&badge("주요 전환점","review"),meta(date(c.approved_at))),node("h3","",c.title),node("p","fast-scout-summary",c.structured_summary),scout("whyGrid",details("근거",c.evidence),details("판단",c.decision),details("변경",c.change_content),details("다음 확인",c.next_check)));if(id(c.change_card_id))el.id="decision-"+c.change_card_id;return el};
  return publicFrame(p,false,[scout("direction",node("p","section-kicker","Current direction"),node("h2","",current||"아직 공개된 Current Direction이 없습니다.")),
    scout("layout",scout("mapCard",scout("sectionHead",node("div","",node("p","section-kicker","Decision map"),node("h2","","How this project got here"),node("p","section-help","공개된 공식 판단만 오래된 순서부터 이어서 봅니다."))),rows.length?scout("timeline",rows.map(c=>scout("timelineItem"+(c.importance==="major_turning_point"?" fast-scout-turning":""),card(c)))):scout("empty","아직 공개된 Decision이 없습니다.")),
-     scout("sideStack",publicCard("Major turning points","큰 방향 전환",points.length?node("ul","fast-scout-compactList",points.map(c=>node("li","fast-scout-compactItem",c.title))):scout("empty","공개된 주요 전환점이 없습니다.")),
+     scout("sideStack",publicCard("Major turning points","큰 방향 전환",points.length?node("ul","fast-scout-compactList",points.map(c=>node("li","fast-scout-compactItem",link("",decisionHash(publicHash("public",r.publicSlug),c.change_card_id),c.title)))):scout("empty","공개된 주요 전환점이 없습니다.")),
        publicCard("Open questions","다음에 확인할 것",rows.filter(c=>c.next_check).length?node("ul","fast-scout-compactList",rows.filter(c=>c.next_check).slice(-4).map(c=>node("li","fast-scout-compactItem",c.next_check))):scout("empty","공개된 다음 확인 항목이 없습니다.")),
-       publicCard("Recent changes","최근 변화",rows.length?node("ul","fast-scout-compactList",rows.slice(-4).reverse().map(c=>node("li","fast-scout-compactItem",c.title,date(c.approved_at)))):scout("empty","공개된 최근 변화가 없습니다.")),
+       publicCard("Recent changes","최근 변화",rows.length?node("ul","fast-scout-compactList",rows.slice(-4).reverse().map(c=>node("li","fast-scout-compactItem",link("",decisionHash(publicHash("public",r.publicSlug),c.change_card_id),c.title),date(c.approved_at)))):scout("empty","공개된 최근 변화가 없습니다.")),
        ...Object.entries(providers).map(([provider,cfg])=>{const items=links.filter(l=>l.link_type===provider&&providerUrl(provider,l.url));return items.length?publicCard(cfg.kicker,cfg.title+" resources",node("ul","fast-scout-compactList",items.map(l=>node("li","fast-scout-compactItem",link("",providerUrl(provider,l.url),l.label||l.url))))):null;}),
        publicCard("Current need","지금 필요한 것",node("p","",p.current_need_summary||"Builder가 외부 관점을 요청할 수 있습니다."),button(publicHash("public-feedback",r.publicSlug),"External Feedback"))))]);
 }
 function publicFeedback(data,r){
- const p=data.project,requests=list(data.requests),feedbacks=list(data.feedbacks);
+ const p=data.project,requests=list(data.requests),feedbacks=list(data.feedbacks),decisionTitles=new Map(list(data.decisions).map(d=>[d.change_card_id,d.title]));
  const cards=requests.map(req=>{
    const replies=feedbacks.filter(f=>f.feedback_request_id===req.feedback_request_id);
    const form=data.signedIn?formAction("submitExternalFeedbackAction",r,[hidden("feedbackRequestId",req.feedback_request_id),field("body","Feedback","",{rows:5,max:4000,required:true}),checkbox("testerInterest","테스트 참여에 관심이 있습니다."),node("p","muted","작성자 이메일·인증 ID는 공개 화면에 노출되지 않습니다.")],"내부 검토로 보내기"):scout("empty","로그인하면 피드백을 남길 수 있습니다.",button("#login?next="+encodeURIComponent("/p/"+r.publicSlug+"/feedback"),"로그인"));
-   const repliesView=replies.length?node("ul","fast-scout-compactList",replies.map(f=>node("li","fast-scout-compactItem",meta(f.author_display,date(f.created_at)),node("p","note-body",f.body)))):scout("empty","아직 Builder가 공개 선택한 응답이 없습니다.");
-   return scout("mapCard",scout("sectionHead",node("div","",node("p","section-kicker","Feedback request"),node("h2","",req.title),node("p","fast-scout-summary",req.question),req.context&&node("p","section-help",req.context)),badge("Open","success")),scout("whyGrid",scout("detail",node("strong","","나의 관점 남기기"),form),scout("detail",node("strong","","Builder가 공개 선택한 응답"),repliesView)));
+   const repliesView=replies.length?node("ul","fast-scout-compactList",replies.map(f=>node("li","fast-scout-compactItem",meta(f.author_display,date(f.created_at),f.tester_interest?"Tester interest":""),node("p","note-body",f.body)))):scout("empty","아직 Builder가 공개 선택한 응답이 없습니다.");
+   return scout("mapCard",scout("sectionHead",node("div","",node("p","section-kicker","Feedback request"),node("h2","",req.title),node("p","fast-scout-summary",req.question),req.context&&node("p","section-help",req.context)),node("div","header-actions",badge("Open","success"),meta(req.change_card_id?decisionTitles.get(req.change_card_id)||"Public Decision":"Project 전체",date(req.created_at)),id(req.change_card_id)&&button(decisionHash(publicHash("public",r.publicSlug),req.change_card_id),"Decision 보기",true))),scout("whyGrid",scout("detail",node("strong","","나의 관점 남기기"),form),scout("detail",node("strong","","Builder가 공개 선택한 응답"),repliesView)));
  });
- return publicFrame(p,true,[optionalStatus(r),cards.length?scout("sideStack",cards):scout("mapCard",scout("empty","현재 열려 있는 Feedback Request가 없습니다.")),button(publicHash("public",r.publicSlug),"Public Project Map으로 돌아가기",true)]);
+ return publicFrame(p,true,[r.query?.has("submitted")?toast("피드백을 제출했습니다. Builder가 검토하기 전까지 공개되지 않습니다.","success"):optionalStatus(r),cards.length?scout("sideStack",cards):scout("mapCard",scout("empty","현재 열려 있는 Feedback Request가 없습니다.")),button(publicHash("public",r.publicSlug),"Public Project Map으로 돌아가기",true)]);
 }
 function loginPage(r){
  const next=r.query?.get("next"),nextMatch=typeof next==="string"?next.match(/^\/p\/([^/]+)(\/feedback)?$/i):null,safeSlug=nextMatch?decodeSlug(nextMatch[1]):null,safeNext=safeSlug?"/p/"+encodeURIComponent(safeSlug)+(nextMatch[2]||""):"",scoutFlow=Boolean(safeNext);
- return node("main","public-shell",node("section","public-card narrow",link("public-brand","/",node("span","brand-mark","BM"),"BuildMap"),node("div","auth-title",node("p","eyebrow",scoutFlow?"Scout account":"Builder account"),node("h1","",scoutFlow?"피드백을 남기기 위해 로그인":"다시 판단 흐름으로 돌아가기"),node("p","",scoutFlow?"External Feedback은 로그인 사용자만 작성할 수 있으며 제출 내용은 먼저 Builder 내부 검토로 들어갑니다.":"로그인하거나 새 Builder 계정을 만드세요.")),optionalStatus(r),
+ return node("main","public-shell",node("section","public-card narrow",link("public-brand","/",node("span","brand-mark","BM"),"BuildMap"),node("div","auth-title",node("p","eyebrow",scoutFlow?"Scout account":"Builder account"),node("h1","",scoutFlow?"피드백을 남기기 위해 로그인":"다시 판단 흐름으로 돌아가기"),node("p","",scoutFlow?"External Feedback은 로그인 사용자만 작성할 수 있으며 제출 내용은 먼저 Builder 내부 검토로 들어갑니다.":"로그인하거나 새 Builder 계정을 만드세요.")),loginStatus(r),
    formAction("signInAction",r,[safeNext&&hidden("next",safeNext),field("email","이메일","",{type:"email",required:true,autocomplete:"email"}),field("password","비밀번호","",{type:"password",min:8,required:true,autocomplete:"current-password"}),node("div","row",submit("로그인",false,"signInAction"),submit("회원가입",true,"signUpAction"))],null)));
 }
 
@@ -469,9 +480,10 @@ async function render(){
     if(route.projectId&&(!project||id(project.id)!==route.projectId)){replaceView(safeError(404,route));return;}
     const renderer={dashboard,projects,project:overview,decisions,workspace,review,evidence,feedback,outcomes,integrations,public:publicProject,"public-feedback":publicFeedback}[route.page];
     if(route.publicSlug){if(!data.project||data.project.public_slug!==route.publicSlug){replaceView(safeError(404,route));return;}replaceView(renderer(data,route));}
+    else if(route.page==="dashboard"&&data.needsBuilderSetup===true){replaceView(node("main","public-shell",node("section","public-card narrow stack",node("div","",node("p","eyebrow","Builder setup"),node("h1","","Builder 설정이 필요합니다."),node("p","muted","로그인 계정을 BuildMap의 User Profile과 Builder Profile에 연결합니다.")),miniForm("bootstrapAccountAction",{},{},"Builder 프로필 만들기",false))));}
     else {const content=renderer(data,route);replaceView(shell(route,data.builderName,project,content));}
     document.title=(project?text(project.title):route.publicSlug?text(data.project.title):route.page==="projects"?"Projects":"Dashboard")+" · BuildMap";
-    window.scrollTo(0,0);
+    const focus=id(route.query?.get("decision"));const target=focus?document.getElementById("decision-"+focus):null;if(target)target.scrollIntoView({block:"start"});else window.scrollTo(0,0);
   }catch(error){if(number===sequence&&error?.name!=="AbortError")replaceView(safeError(500,route));}
 }
 window.addEventListener("hashchange",render);
