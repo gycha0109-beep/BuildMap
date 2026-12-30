@@ -9,3 +9,20 @@
 .fast-publications-gap { margin-top:16px; }
 .fast-card-meta { margin-bottom:7px; }
 .fast-timeline-gap { gap:24px; }
+/* Retain the original responsive navigation while preventing min-content overflow. */
+#fast-shell .app-main,#fast-shell .app-content,#fast-shell .sidebar,
+#fast-shell .page-stack,#fast-shell .surface-card,#fast-shell .hero-card,
+#fast-shell .decision-card,#fast-shell .project-header > div,
+#fast-shell .page-header > div,#fast-shell .project-tabs,
+#fast-shell .sidebar-scroll,#fast-shell .row > * { min-width:0; }
+#fast-shell .app-content { overflow-wrap:anywhere; }
+#fast-shell .row { flex-wrap:wrap; }
+@media(max-width:900px){
+  #fast-shell .app-shell { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:1100px){
+  #fast-shell .overview-grid,#fast-shell .dashboard-grid,#fast-shell .projects-layout { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:700px){
+  #fast-shell .form-grid-3,#fast-shell .detail-grid { grid-template-columns:minmax(0,1fr); }
+}
