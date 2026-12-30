@@ -50,7 +50,7 @@ Deno.test("email OTP signup/recovery, resend limits and wrong codes use only aut
   const email=user.email;
   assert.match((await run("signUpAction",{email,password:"fixture-password"})).redirect,/notice-required/);assert.equal(calls.length,0);
   assert.match((await run("verifyAuthEmailOtpAction",{email,token:"12",purpose:"signup"})).redirect,/otp-invalid/);assert.equal(calls.length,0);
-  assert.match((await run("verifyAuthEmailOtpAction",{email,token:"000000",purpose:"signup"})).redirect,/otp-invalid.*check-email/);
+  assert.match((await run("verifyAuthEmailOtpAction",{email,token:"00000000",purpose:"signup"})).redirect,/otp-invalid.*check-email/);
   assert.equal((await run("verifyAuthEmailOtpAction",{email,token:"12345678",purpose:"signup"})).redirect,"/dashboard");
   assert.match((await run("verifyAuthEmailOtpAction",{email,token:"12345678",purpose:"recovery"})).redirect,/password-recovery/);
   assert.match((await run("resendSignupOtpAction",{email})).redirect,/email-rate-limit.*check-email/);
