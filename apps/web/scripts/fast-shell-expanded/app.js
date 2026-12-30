@@ -259,7 +259,7 @@ function formAction(action,route,children,labelText,extra={}){
 }
 const miniForm=(action,r,values,title,secondary=true)=>formAction(action,r,Object.entries(values).map(([k,v])=>hidden(k,v)),title,{cls:"fast-inline-form",secondary});
 const loginStatus=(r)=>{const code=r.query?.get("error"),messages={"missing-fields":"이메일과 비밀번호를 모두 입력해 주세요.","invalid-credentials":"로그인 정보를 확인해 주세요.","email-not-confirmed":"이메일 인증이 필요합니다. 받은 확인 메일에서 인증을 완료해 주세요.","email-rate-limit":"기본 메일 발송 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.","profile-bootstrap":"계정 프로필을 준비하지 못했습니다. 다시 시도해 주세요.","password-length":"비밀번호는 8자 이상이어야 합니다.","signup-failed":"회원가입을 완료하지 못했습니다.","confirmation-failed":"이메일 확인 링크가 유효하지 않거나 만료되었습니다."};return code&&Object.hasOwn(messages,code)?toast(messages[code]):r.query?.get("message")==="check-email"?toast("확인 이메일을 보냈습니다. 이메일 인증 후 다시 접속해 주세요.","success"):null;};
-const optionalStatus=(route)=>route.query?.get("error")?toast("요청을 완료하지 못했습니다. 입력과 권한을 확인해 주세요."):route.query?.get("updated")||route.query?.get("message")?toast("요청을 처리했습니다.","success"):null;
+const optionalStatus=(route)=>route.query?.get("error")==="figma-rate-limited"?toast("Figma의 연결 요청 한도에 도달했습니다. 기존 연결은 그대로 유지됩니다. "+(/^[1-9][0-9]{0,8}$/.test(route.query.get("retryAfter")||"")?Math.ceil(Number(route.query.get("retryAfter"))/60)+"분 뒤에 다시 시도해 주세요.":"Figma가 허용하는 다음 요청 시점 이후 다시 시도해 주세요.")):route.query?.get("error")?toast("요청을 완료하지 못했습니다. 입력과 권한을 확인해 주세요."):route.query?.get("updated")||route.query?.get("message")?toast("요청을 처리했습니다.","success"):null;
 function workspace(data,r){
  const captures=list(data.captures),hypotheses=list(data.hypotheses),problem=data.problem;
  return node("div","page-stack",projectHeader(data.project,r,data.activation),optionalStatus(r),

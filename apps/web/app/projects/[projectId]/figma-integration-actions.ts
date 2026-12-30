@@ -17,10 +17,11 @@ import { FigmaProviderError } from "@/lib/figma/api";
 import { parseCanonicalFigmaResourceUrl } from "@/lib/figma/resource";
 import { createClient } from "@/lib/supabase/server";
 
-function integrationsPath(projectId: string, params?: { error?: string; updated?: string }) {
+function integrationsPath(projectId: string, params?: { error?: string; updated?: string; retryAfter?: string }) {
   const search = new URLSearchParams();
   if (params?.error) search.set("error", params.error);
   if (params?.updated) search.set("updated", params.updated);
+  if (params?.retryAfter) search.set("retryAfter", params.retryAfter);
   const query = search.toString();
   return `/projects/${projectId}/integrations${query ? `?${query}` : ""}`;
 }
@@ -77,7 +78,7 @@ export async function beginFigmaReadConnectionAction(projectId: string, formData
       redirect(integrationsPath(projectId,{updated:"figma-v2-activated"}));
     }
     let shared=false;
-    try{shared=await tryConnectSharedProviderV2(supabase,projectId,linkId,"figma");}catch(e){if(e instanceof FigmaProviderError){const status=e.status;console.warn("Figma shared read validation",{status,retryAfterSeconds:e.retryAfterSeconds});redirect(integrationsPath(projectId,{error:status===429?"figma-rate-limited":status===401||status===403?"figma-authorization-invalid":status===404?"figma-resource-not-authorized":"figma-provider-unavailable"}));}const reasons:Record<string,string>={"Shared identity or history unavailable":"identity","Shared pointer changed":"pointer","Figma resource mismatch":"resource","provider v2 operation rejected":"database","server only":"runtime","missing or invalid v2 provider server key":"key-format","v2 provider proof invalid":"proof"};const reason=e instanceof Error?reasons[e.message]??"other":"other";console.warn("Figma shared verification",{reason});redirect(integrationsPath(projectId,{error:"figma-shared-"+reason}));}
+    try{shared=await tryConnectSharedProviderV2(supabase,projectId,linkId,"figma");}catch(e){if(e instanceof FigmaProviderError){const status=e.status;console.warn("Figma shared read validation",{status,retryAfterSeconds:e.retryAfterSeconds});redirect(integrationsPath(projectId,{error:status===429?"figma-rate-limited":status===401||status===403?"figma-authorization-invalid":status===404?"figma-resource-not-authorized":"figma-provider-unavailable",retryAfter:status===429&&Number.isFinite(e.retryAfterSeconds)&&Number(e.retryAfterSeconds)>0?String(Math.ceil(Number(e.retryAfterSeconds))):undefined}));}const reasons:Record<string,string>={"Shared identity or history unavailable":"identity","Shared pointer changed":"pointer","Figma resource mismatch":"resource","provider v2 operation rejected":"database","server only":"runtime","missing or invalid v2 provider server key":"key-format","v2 provider proof invalid":"proof"};const reason=e instanceof Error?reasons[e.message]??"other":"other";console.warn("Figma shared verification",{reason});redirect(integrationsPath(projectId,{error:"figma-shared-"+reason}));}
     if(shared){revalidatePath(`/projects/${projectId}/integrations`);redirect(integrationsPath(projectId,{updated:"figma-read-connected"}));}
     try{await preflightProviderV2(supabase,linkId,"figma");}catch{redirect(integrationsPath(projectId,{error:"figma-binding-save"}));}
   }

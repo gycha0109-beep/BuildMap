@@ -11,7 +11,7 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
  const project="00000000-0000-4000-8000-000000000011",link="00000000-0000-4000-8000-000000000012",user="fixture-user";
  const fileKey="abcdefghijklmnopqrstuv",pointer="https://www.figma.com/design/"+fileKey+"/Fixture";
  const sharedLink="00000000-0000-4000-8000-000000000013",sharedKey="bcdefghijklmnopqrstuvw",sharedPointer="https://www.figma.com/design/"+sharedKey+"/Shared";
- let sharedProof:string|null=null,anchorDisabled=false;
+ let sharedProof:string|null=null,anchorDisabled=false,rateLimited=false;
  const configured={FIGMA_CLIENT_ID:"fixture-client",FIGMA_CLIENT_SECRET:"fixture-secret",FIGMA_OAUTH_STATE_SECRET:"only-fixture-state-material-not-a-live-key",FIGMA_CREDENTIAL_ENCRYPTION_KEY:Buffer.alloc(32,71).toString("base64"),FIGMA_REDIRECT_URI:env.origin+"/api/integrations/figma/callback"};
  const previous=new Map(Object.keys(configured).map(k=>[k,Deno.env.get(k)]));
  const oldFetch=globalThis.fetch;
@@ -36,6 +36,7 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
     return Response.json({access_token:"fixture-access",refresh_token:"fixture-refresh",user_id_string:"fixture-figma-user",expires_in:3600});
    }
    assert.equal(new Headers(reqInit?.headers).get("Authorization"),"Bearer fixture-access");
+   if(rateLimited&&url.pathname.endsWith("/meta"))return new Response(JSON.stringify({error:"fixture-throttled"}),{status:429,headers:{"Retry-After":"120","Content-Type":"application/json"}});
    if(url.pathname.endsWith("/meta"))return Response.json({file:{name:"Fixture file"}});
    if(url.pathname==="/v1/files/"+fileKey||url.pathname==="/v1/files/"+sharedKey)return Response.json({name:"Fixture file",version:"fixture-version",lastModified:"2026-01-01T00:00:00.000Z",document:{children:[{id:"0:1",name:"Fixture page",type:"CANVAS"}]}});
    throw Error("unexpected mock provider path");
@@ -185,6 +186,10 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
   Deno.env.set("BUILDMAP_PROVIDER_V2_SHARED_ENABLED","1");
   const sharedRead="/api/projects/"+project+"/integrations/figma/context?linkId="+sharedLink;
   const exchanges=providerCalls.filter(x=>x==="/v1/oauth/token").length;
+  rateLimited=true;
+  await assert.rejects(()=>tryConnectSharedProviderV2(mockClient(request(sharedRead)),project,sharedLink,"figma"),(e:unknown)=>!!e&&typeof e==="object"&&"status" in e&&e.status===429&&"retryAfterSeconds" in e&&e.retryAfterSeconds===120);
+  assert.equal(sharedProof,null);assert.equal(JSON.stringify(saved),old);assert.equal(providerCalls.filter(x=>x==="/v1/oauth/token").length,exchanges);
+  rateLimited=false;
   assert.equal(await tryConnectSharedProviderV2(mockClient(request(sharedRead)),project,sharedLink,"figma"),true);
   assert.equal(providerCalls.filter(x=>x==="/v1/oauth/token").length,exchanges);
   const sharedResponse=await run(request(sharedRead));assert.equal(sharedResponse.status,200);assert.equal((await sharedResponse.json()).fileKey,sharedKey);

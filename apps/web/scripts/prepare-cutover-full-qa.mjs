@@ -1,4 +1,5 @@
 import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
+const release=process.argv.includes("--release");
 const source=path.resolve('.cloudflare/cutover-provider-stage');
 const out=path.resolve('.cloudflare/cutover-full-qa');const assets=path.join(out,'assets');
 const config=JSON.parse(fs.readFileSync(path.join(source,'wrangler.json'),'utf8'));
@@ -6,12 +7,26 @@ assert.equal(config.name,'buildmap-connected-preview');assert.equal(config.vars.
 fs.mkdirSync(assets,{recursive:true});for(const name of ['index.html','fast.html','__buildmap-static-home.css','__buildmap-fast.css','_headers'])fs.copyFileSync(path.join(source,'assets',name),path.join(assets,name));
 let js=fs.readFileSync('scripts/fast-shell-expanded/app.js','utf8');
 const old='function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));}';assert.ok(js.includes(old));
-js=js.replace(old,'function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));if(!busy){const notice=document.createElement("div");notice.textContent="운영 전 검수판: 기존 데이터는 그대로 유지되며 AI 자동 분류는 비활성 상태입니다.";notice.setAttribute("role","status");notice.className="alert";root.prepend(notice);}}');
+if(!release)js=js.replace(old,'function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));if(!busy){const notice=document.createElement("div");notice.textContent="운영 전 검수판: 기존 데이터는 그대로 유지되며 AI 자동 분류는 비활성 상태입니다.";notice.setAttribute("role","status");notice.className="alert";root.prepend(notice);}}');
 // Initial release is manual-first. Existing already-created AI drafts remain reviewable, no new AI request is exposed.
 js=js.replace('formAction("captureAndAssessAction",r,','formAction("createRoughNoteAction",r,').replaceAll('"정리하기"','"기록 저장"');
 js=js.replace('retry.length?surface("Retry",','false?surface("Retry",');
 js=js.replace('AI 이용 한도가 끝났거나 보류된 기록도 직접 정리할 수 있습니다.','기록한 내용을 직접 정리하고 판단 유형을 선택할 수 있습니다.');
 js=js.replace('AI 분류를 사용할 수 없습니다. 관찰은 직접 확인할 수 있습니다.','자동 분류는 준비 중입니다. 관찰은 직접 확인할 수 있습니다.');
+// Public copy and current-entry actions must not promise AI at zero-cost launch.
+for(const [before,after] of [
+ ['원문은 AI 처리 전에 먼저 보존됩니다.','원문은 먼저 안전하게 보존됩니다.'],
+ ['badge("AI triage","ai")','badge("기록","primary")'],
+ ['직접 판단 기록 또는 AI 판단 후보를 Review에서 확인할 수 있습니다.','Review에서 직접 판단 기록을 작성할 수 있습니다.'],
+ ['Review에서 AI Candidate를 확인하고 Decision으로 기록하세요.','Review에서 직접 판단을 기록하고 Decision으로 확정하세요.'],
+ ['AI가 중요하다고 제안한 판단 후보만 검토하고 공식 기록으로 확정합니다.','직접 입력하거나 기존에 준비된 판단 후보를 검토하고 공식 기록으로 확정합니다.'],
+ ['Feedback → Capture → AI Candidate → 공식 Decision','Feedback → Capture → Review → 공식 Decision'],
+ ['preview + AI triage are ephemeral','read-only preview'],
+ ['AI 분류를 사용할 수 없습니다. 관찰은 직접 확인할 수 있습니다.','관찰 내용을 확인하고 필요한 근거를 직접 기록하세요.']
+])js=js.replaceAll(before,after);
+const homePath=path.join(assets,'index.html');
+const home=fs.readFileSync(homePath,'utf8').replace('AI Review','Review').replace('프로젝트에서 있었던 일을 편하게 남기면 BuildMap이 의미 있는 판단 후보만 골라 구조화하고, Builder가 공식 Decision으로 확정합니다.','프로젝트에서 있었던 일을 편하게 남기고, 중요한 판단을 직접 정리해 공식 Decision으로 확정합니다.');
+fs.writeFileSync(homePath,home);
 fs.writeFileSync(path.join(assets,'__buildmap-fast.js'),js);
 config.main='../../cloudflare-full-app-preview.ts';delete config.compatibility_flags;config.compatibility_flags=['nodejs_compat'];
-fs.writeFileSync(path.join(out,'wrangler.json'),JSON.stringify(config,null,2));console.log('Prepared full candidate on existing connected QA origin; no deployment or writes enabled.');
+fs.writeFileSync(path.join(out,'wrangler.json'),JSON.stringify(config,null,2));console.log(release?'Prepared release assets; no deployment or writes enabled.':'Prepared full candidate on existing connected QA origin; no deployment or writes enabled.');
