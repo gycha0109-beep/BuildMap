@@ -15,3 +15,7 @@ Create a new isolated fixture root containing `source/` (this repository), `pers
 ## Individual developer journey
 
 Copy cloud-developer-journey.py and run `./run-cloud-qa.sh journey`. It uses a fresh clone of the synthetic base DB. Two distinct simulated developer identities perform a 15-day narrative in one actual browser test run (not wall-clock time): creation, private capture, manual decision, explicit public project and separate update, discovery, follow/like/comment, collaboration acceptance, and return to personal activity on desktop/mobile. Sign-up screen is checked; synthetic auth does not send a real verification email. The test fails on any incomplete step, JS error or external network request.
+
+## Three approved personal/community features
+
+Restore the feature-enabled synthetic archive (1,000 community profiles, 776 public projects explicitly tagged in simulated opt-in, 2,210 updates). It includes isolated migrations 38–39. Copy cloud-three-features-journey.py and run `./run-cloud-qa.sh features`, which clones the base. The original previous synthetic archive remains separate. Tests verify direct public drafting from private capture/decision, hidden source content and explicit consent, technology/stage filter, project/update saved list, comments/replies, likes and collaboration notifications and read state. Never migrate or deploy a live system with this fixture or use its fake authentication.

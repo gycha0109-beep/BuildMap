@@ -22,6 +22,12 @@ function pageArgs(q:URLSearchParams){
 function queryKeys(q:URLSearchParams,allowed:string[]){if([...q.keys()].some(k=>!allowed.includes(k))||new Set(q.keys()).size!==[...q.keys()].length)input();}
 function readCall(route:string,q:URLSearchParams):Call{
  const [name,id,extra]=route.split("/");if(extra)input();
+ if(name==="update"&&id){queryKeys(q,["projectId"]);return {rpc:"community_update_detail",args:{p_update_id:validId(id),p_project_id:validId(q.get("projectId"))}}}
+ if(name==="notifications"&&!id){queryKeys(q,["before","beforeId","limit"]);return {rpc:"community_notifications",args:pageArgs(q)}}
+ if(name==="discover"&&!id){queryKeys(q,["q","technology","stage","before","beforeId","limit"]);return {rpc:"community_discover_projects",args:{p_query:str(q.get("q")??"",100),p_technology:str(q.get("technology")??"",40),p_stage:choice(q.get("stage")??"",["","idea","building","testing","beta","operating","paused","ended"]),...pageArgs(q)}}}
+ if(name==="saved"&&!id){queryKeys(q,["kind","before","beforeId","limit"]);return {rpc:"community_saved",args:{p_kind:choice(q.get("kind")??"",["","project","update"]),...pageArgs(q)}}}
+ if(name==="saved-ids"&&!id){queryKeys(q,[]);return {rpc:"community_saved_ids",args:{}}}
+ if(name==="technologies"&&id){queryKeys(q,[]);return {rpc:"community_project_technologies",args:{p_project_id:validId(id)}}}
  if(name==="moderation"&&!id){queryKeys(q,["status","before","beforeId","limit"]);return {rpc:"community_service_reports",args:{p_status:choice(q.get("status")??"open",["open","resolved","all"]),...pageArgs(q)}}}
  if(name==="collaborations"&&!id){queryKeys(q,["before","beforeId","limit"]);return{rpc:"community_collaborations",args:pageArgs(q)}}
  if(name==="context"&&!id){queryKeys(q,[]);return{rpc:"community_get_me",args:{}}}
@@ -37,9 +43,13 @@ function readCall(route:string,q:URLSearchParams):Call{
 }
 function mutation(route:string,f:Fields):Call{
  const call=(rpc:string,args:Fields)=>({rpc,args,mutation:true});
+ if(route==="mark-notifications"){requireKeys(f,["id"]);return call("community_mark_notifications",{p_id:validId(f.id,true)})}
+ if(route==="project-technologies"){requireKeys(f,["projectId","technologies"]);if(!Array.isArray(f.technologies)||f.technologies.length>10)input();return call("community_set_project_technologies",{p_project_id:validId(f.projectId),p_technologies:(f.technologies as unknown[]).map(x=>str(x,40))})}
+ if(route==="save"){requireKeys(f,["kind","targetId","saved"]);return call("community_save",{p_kind:choice(f.kind,["project","update"]),p_target_id:validId(f.targetId),p_saved:bool(f.saved)})}
  if(route==="profile-settings"){requireKeys(f,["enabled","displayName","bio"]);return call("community_set_profile",{p_enabled:bool(f.enabled),p_display_name:str(f.displayName,80),p_bio:str(f.bio,500)})}
  if(route==="project-settings"){requireKeys(f,["projectId","enabled","title","summary"]);return call("community_set_project",{p_project_id:validId(f.projectId),p_enabled:bool(f.enabled),p_title:str(f.title,120),p_summary:str(f.summary,500)})}
  if(route==="publish-update"||route==="edit-update"){requireKeys(f,["projectId","updateId","updateType","stage","body","eventAt","requestId"]);return call("community_write_update",{p_project_id:validId(f.projectId),p_update_id:route==="edit-update"?validId(f.updateId):null,p_update_type:choice(f.updateType,["milestone","decision","change","progress"]),p_stage:f.stage==null||f.stage===""?null:choice(f.stage,["idea","building","testing","beta","operating","paused","ended"]),p_body:str(f.body,2000),p_event_at:date(f.eventAt),p_request_id:validId(f.requestId)})}
+ if(route==="reply-comment"){requireKeys(f,["parentCommentId","body","requestId"]);return call("community_reply_comment",{p_parent_comment_id:validId(f.parentCommentId),p_body:str(f.body,1000),p_request_id:validId(f.requestId)})}
  if(route==="comment"||route==="edit-comment"){requireKeys(f,["projectId","updateId","commentId","body","requestId"]);return call("community_write_comment",{p_project_id:validId(f.projectId),p_update_id:validId(f.updateId,true),p_comment_id:route==="edit-comment"?validId(f.commentId):null,p_body:str(f.body,1000),p_request_id:validId(f.requestId)})}
  if(route==="delete-update"||route==="delete-comment"){requireKeys(f,["id"]);return call("community_remove",{p_kind:route==="delete-update"?"update":"comment",p_id:validId(f.id)})}
  if(route==="like"){requireKeys(f,["updateId","like"]);return call("community_like",{p_update_id:validId(f.updateId),p_like:bool(f.like)})}
@@ -76,9 +86,9 @@ export function makeCommunityHandler(env:RuntimeEnv){
   return runWithContext(request,env,async ctx=>{
    const done=(s:number,d:unknown)=>finish(s,d,ctx.headers.getSetCookie());
    try{
-    if(call.mutation){if(!env.writeEnabled&&!env.fixtureLoopback)return done(503,{error:"COMMUNITY_WRITE_PENDING"});const auth=await ctx.client.auth.getUser();if(auth.error||!auth.data.user)return done(401,{error:"AUTH_REQUIRED"});}
+    if(["community_notifications","community_saved","community_saved_ids"].includes(call.rpc)){const auth=await ctx.client.auth.getUser();if(auth.error||!auth.data.user)return done(401,{error:"AUTH_REQUIRED"});}if(call.mutation){if(!env.writeEnabled&&!env.fixtureLoopback)return done(503,{error:"COMMUNITY_WRITE_PENDING"});const auth=await ctx.client.auth.getUser();if(auth.error||!auth.data.user)return done(401,{error:"AUTH_REQUIRED"});}
     const result=await ctx.client.rpc(call.rpc,call.args);
-    if(result.error){const c=result.error.code;if(c==="P0001"&&["community_follow_limit","community_update_rate_limit","community_comment_rate_limit","community_write_rate_limit","community_report_rate_limit","community_social_rate_limit"].includes(result.error.message))return done(429,{error:"RATE_LIMIT"});return done(c==="42501"?403:c==="P0002"?404:c==="23505"?409:c==="22023"||c==="23514"?400:c==="P0001"?400:502,{error:c==="42501"?"FORBIDDEN":c==="P0002"?"NOT_FOUND":c==="23505"?"CONFLICT":c==="22023"||c==="23514"||c==="P0001"?"INVALID_INPUT":"COMMUNITY_FAILED"})}
+    if(result.error){const c=result.error.code;if(c==="P0001"&&["community_follow_limit","community_update_rate_limit","community_comment_rate_limit","community_write_rate_limit","community_report_rate_limit","community_social_rate_limit","community_save_rate_limit","community_saved_limit"].includes(result.error.message))return done(429,{error:"RATE_LIMIT"});return done(c==="42501"?403:c==="P0002"?404:c==="23505"?409:c==="22023"||c==="23514"?400:c==="P0001"?400:502,{error:c==="42501"?"FORBIDDEN":c==="P0002"?"NOT_FOUND":c==="23505"?"CONFLICT":c==="22023"||c==="23514"||c==="P0001"?"INVALID_INPUT":"COMMUNITY_FAILED"})}
     if(result.data==null)return done(404,{error:"NOT_FOUND"});
     return done(200,result.data);
    }catch{return done(502,{error:"COMMUNITY_FAILED"})}
