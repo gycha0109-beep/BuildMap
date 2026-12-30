@@ -16,3 +16,8 @@ Deno.test('provider-only stage leaves all unrelated writes locked and authentica
  for(const name of ['beginFigmaReadConnectionAction','beginNotionReadConnectionAction','beginGitHubReadConnectionAction']){const r=await run(h,name);assert.equal(r.status,401);}
  const off=makeAppEdgeHandler({url,publicKey,origin,providerStageOnly:true});const r=await run(off,'beginFigmaReadConnectionAction');assert.equal(r.status,503);assert.equal((await r.json()).error,'PROVIDER_CUTOVER_PENDING');
 });
+Deno.test('private QA mode admits only specifically scoped test action names and still requires auth',async()=>{
+ const h=makeAppEdgeHandler({url,publicKey,origin,qaWriteTitle:'BuildMap Cloudflare QA 20261230 (synthetic)'});const headers={Origin:origin,apikey:publicKey,'Content-Type':'application/json'};
+ const call=(name:string)=>h(new Request(prefix+'/api/__migration-action/'+name,{method:'POST',headers,body:JSON.stringify({projectId:'11111111-1111-4111-8111-111111111111',fields:{title:'BuildMap Cloudflare QA 20261230 (synthetic)'}})}));
+ assert.equal((await call('publishProjectAction')).status,503);assert.equal((await call('disconnectNotionReadConnectionAction')).status,503);assert.equal((await call('createProjectAction')).status,401);assert.equal((await call('saveProblemDefinitionAction')).status,401);
+});

@@ -18,16 +18,17 @@ function loginUrl(request: NextRequest, error: string, next: string | null) {
 }
 
 export async function GET(request: NextRequest) {
+  const code=request.nextUrl.searchParams.get("code");
   const tokenHash = request.nextUrl.searchParams.get("token_hash");
   const type = request.nextUrl.searchParams.get("type") as EmailOtpType | null;
   const queryNext = safeNextPath(request.nextUrl.searchParams.get("next"));
 
-  if (!tokenHash || !type) {
+  if ((code&&tokenHash)||(!code&&(!tokenHash||!type))) {
     return NextResponse.redirect(loginUrl(request, "confirmation-failed", queryNext));
   }
 
   const supabase = await createClient();
-  const verified = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+  const verified = code?await supabase.auth.exchangeCodeForSession(code):await supabase.auth.verifyOtp({token_hash:tokenHash!,type:type!});
 
   if (verified.error) {
     return NextResponse.redirect(loginUrl(request, "confirmation-failed", queryNext));

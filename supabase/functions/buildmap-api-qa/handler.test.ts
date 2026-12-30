@@ -17,7 +17,7 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
  let saved:Record<string,unknown>|undefined;
  let v2row:Record<string,unknown>|undefined;
  const continuity={binding_id:"00000000-0000-4000-8000-000000000051",project_link_id:link,builder_profile_id:"00000000-0000-4000-8000-000000000021",provider:"figma",legacy_subject:"fixture-figma-user",legacy_account:"fixture-figma-user",resource_id:fileKey,resource_type:"file",url:pointer,fingerprint:"a".repeat(64),workspace_id:null,authorizer_user_id:null};
- let otpCalls=0;
+ let otpCalls=0;let pkceCalls=0;
  let badProof=false;
  let challenge="";
  try{
@@ -49,7 +49,7 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
    const client={
     auth:{
      getUser:async()=>{await Promise.resolve();return{data:{user:isOwner||confirmed?{id:user,email:"fixture@example.invalid",user_metadata:{}}:isGuest?{id:"fixture-other",email:"other@example.invalid"}:null},error:null};},
-     verifyOtp:async()=>{otpCalls++;confirmed=true;return{error:null};},
+     verifyOtp:async()=>{otpCalls++;confirmed=true;return{error:null};},exchangeCodeForSession:async(code:string)=>{pkceCalls++;confirmed=code==="fixture-pkce";return{error:confirmed?null:{message:"invalid code"}};},
      signOut:async()=>({error:null}),
     },
     from:(table:string)=>{
@@ -96,6 +96,8 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
   assert.equal((await run(request("/auth/confirm","", {Origin:"https://wrong.invalid"}))).status,403);
   const confirm=await run(request("/auth/confirm?token_hash=fixture-hash&type=signup",""));
   assert.equal(confirm.status,303);assert.equal(confirm.headers.get("Location"),env.origin+"/dashboard");assert.equal(otpCalls,1);
+  const pkce=await run(request("/auth/confirm?code=fixture-pkce"));assert.equal(pkce.status,303);assert.equal(pkce.headers.get("Location"),env.origin+"/dashboard");assert.equal(pkceCalls,1);
+  const ambiguous=await run(request("/auth/confirm?code=fixture-pkce&token_hash=fixture&type=email"));assert.equal(pkceCalls,1);assert.equal(otpCalls,1);assert.match(ambiguous.headers.get("Location")!,/confirmation-failed/);
   const callback="/api/integrations/figma/callback?code=fixture-code&state="+encodeURIComponent(state);
   const session="buildmap_figma_oauth_session="+auth.sessionCookie;
   const invalid=await run(request(callback,"sb-fixture-auth-token=owner"));

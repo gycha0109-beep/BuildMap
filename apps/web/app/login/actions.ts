@@ -75,17 +75,15 @@ export async function signUpAction(formData: FormData) {
     redirect(loginPath({ error: "password-length", next }));
   }
 
+  const cutoverOrigin=process.env.BUILDMAP_APP_ORIGIN?.trim();
+  const emailRedirectTo=cutoverOrigin==="https://buildmap-connected-preview.gycha0109.workers.dev"?`${cutoverOrigin}/auth/confirm`:undefined;
   const result = await supabase.auth.signUp({
     email,
     password,
-    options: next
-      ? {
-          data: {
-            buildmap_signup_intent: "scout",
-            buildmap_return_path: next,
-          },
-        }
-      : undefined,
+    options: next||emailRedirectTo ? {
+      ...(emailRedirectTo?{emailRedirectTo}:{}),
+      ...(next?{data:{buildmap_signup_intent:"scout",buildmap_return_path:next}}:{})
+    }:undefined,
   });
   if (result.error) {
     if (result.error.code === "over_email_send_rate_limit") {
