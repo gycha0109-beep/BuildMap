@@ -1,6 +1,6 @@
 import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
 const release=process.argv.includes("--release");
-const providers=(process.argv.find(a=>a.startsWith("--social="))??"--social=").slice(9).split(",").filter(Boolean);assert.ok(providers.every(p=>["google","github"].includes(p))&&new Set(providers).size===providers.length);
+const providers=(process.argv.find(a=>a.startsWith("--social="))??(release?"--social=google,github":"--social=")).slice(9).split(",").filter(Boolean);assert.ok(providers.every(p=>["google","github"].includes(p))&&new Set(providers).size===providers.length);
 const source=path.resolve('.cloudflare/cutover-provider-stage');
 const out=path.resolve('.cloudflare/cutover-full-qa');const assets=path.join(out,'assets');
 const config=JSON.parse(fs.readFileSync(path.join(source,'wrangler.json'),'utf8'));
