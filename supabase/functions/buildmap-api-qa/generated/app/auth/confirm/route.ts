@@ -21,10 +21,11 @@ export async function GET(request: NextRequest) {
   const code=request.nextUrl.searchParams.get("code");
   const tokenHash = request.nextUrl.searchParams.get("token_hash");
   const type = request.nextUrl.searchParams.get("type") as EmailOtpType | null;
-  const queryNext = safeNextPath(request.nextUrl.searchParams.get("next"));
+  let queryNext = safeNextPath(request.nextUrl.searchParams.get("next"));
   const social=request.nextUrl.searchParams.get("social")==="1";
   const consent=request.cookies.get("buildmap_social_consent")?.value??"";
-  const [provider,issued]=consent.split(":");
+  const [provider,issued,returnPath=""]=consent.split(":");
+  if(social){queryNext=null;try{const value=decodeURIComponent(returnPath);if(/^\/p\/[a-z0-9가-힣_%.-]+(?:\/feedback)?$/i.test(value)&&value.length<=400)queryNext=value}catch{/* discard malformed destination */}}
   const validIntent=!!code&&["google","github"].includes(provider)&&Number.isFinite(Number(issued))&&Date.now()-Number(issued)>=0&&Date.now()-Number(issued)<=600000;
   if(social&&!validIntent)return NextResponse.redirect(loginUrl(request,"social-cancelled",queryNext));
 

@@ -60,12 +60,12 @@ export async function signInWithProviderAction(formData:FormData){
  if(provider!=="google"&&provider!=="github")redirect(error("social-unavailable"));
  if(formData.get("acceptUseNotice")!=="on")redirect(error("notice-required"));
  if(origin!=="https://buildmap-connected-preview.gycha0109.workers.dev")redirect(error("social-unavailable"));
- const callback=new URL("/auth/confirm",origin);callback.searchParams.set("social","1");if(next)callback.searchParams.set("next",next);
+ const callback=new URL("/auth/confirm",origin);callback.searchParams.set("social","1");
  const sb=await createClient();
  const result=await sb.auth.signInWithOAuth({provider,options:{redirectTo:callback.href,scopes:provider==="github"?"read:user user:email":"openid email profile",skipBrowserRedirect:true}});
  if(result.error||!result.data.url)redirect(error("social-unavailable"));
  const target=new URL(result.data.url);
  if(target.origin!=="https://fuzwuotlbodlpkwcqygj.supabase.co"||target.pathname!=="/auth/v1/authorize"||target.searchParams.get("provider")!==provider||target.searchParams.get("code_challenge_method")?.toLowerCase()!=="s256"||!target.searchParams.get("code_challenge"))redirect(error("social-unavailable"));
- const jar=await cookies();jar.set("buildmap_social_consent",provider+":"+Date.now(),{path:"/",maxAge:600,httpOnly:true,secure:true,sameSite:"lax"});
+ const jar=await cookies();jar.set("buildmap_social_consent",provider+":"+Date.now()+":"+encodeURIComponent(next??""),{path:"/",maxAge:600,httpOnly:true,secure:true,sameSite:"lax"});
  redirect(target.href);
 }
