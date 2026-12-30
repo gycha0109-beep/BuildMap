@@ -5,13 +5,14 @@ import {makeActionHandler} from "./action-handler.ts";
 import {makeReadHandler} from "./read-handler.ts";
 import {makeCommunityHandler} from "./community-handler.ts";
 import {api,publicKey,bridge,userIds} from "./runtime/local-fixture-auth.ts";
-const origin="http://127.0.0.1:55466",env={url:api,publicKey,origin,fixtureLoopback:true,communityEnabled:true};
+const scaleMode=Deno.env.get("COMMUNITY_SCALE_FIXTURE")==="1";
+const origin=scaleMode?"http://127.0.0.1:55476":"http://127.0.0.1:55466",env={url:api,publicKey,origin,fixtureLoopback:true,communityEnabled:true};
 const action=makeActionHandler(env),read=makeReadHandler(env),community=makeCommunityHandler(env);
 const assets:Record<string,[string,string]>={"/fast":["scripts/fast-shell-expanded/index.html","text/html"],"/__buildmap-fast.js":["scripts/fast-shell-expanded/app.js","text/javascript"],"/__buildmap-fast.css":["scripts/fast-shell-expanded/styles.css","text/css"],"/__buildmap-static-home.css":["app/globals.css","text/css"],"/community":["scripts/community-preview/index.html","text/html"],"/__buildmap-community.js":["scripts/community-preview/app.js","text/javascript"],"/__buildmap-community.css":["scripts/community-preview/styles.css","text/css"],"/privacy.html":["scripts/fast-shell-expanded/privacy.html","text/html"],"/terms.html":["scripts/fast-shell-expanded/terms.html","text/html"]};
 const security={"Cache-Control":"no-store","Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
 const fail=(status:number,error:string)=>new Response(JSON.stringify({error}),{status,headers:{"Content-Type":"application/json",...security}});
-Deno.serve({hostname:"127.0.0.1",port:55465,onListen:()=>{}},bridge);
-Deno.serve({hostname:"127.0.0.1",port:55466,onListen:()=>console.log("Isolated community review: "+origin+"/community")},async req=>{
+Deno.serve({hostname:"127.0.0.1",port:scaleMode?55475:55465,onListen:()=>{}},bridge);
+Deno.serve({hostname:"127.0.0.1",port:scaleMode?55476:55466,onListen:()=>console.log("Isolated community review: "+origin+"/community")},async req=>{
  const u=new URL(req.url);if(u.origin!==origin)return fail(403,"FORBIDDEN");
  if(u.pathname.startsWith("/api/community/"))return community(req);
  if(u.pathname.startsWith("/api/__migration-action/")){

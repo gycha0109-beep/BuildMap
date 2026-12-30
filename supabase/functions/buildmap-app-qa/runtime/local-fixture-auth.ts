@@ -1,8 +1,10 @@
-import {createHmac} from "node:crypto";
-export const api='http://127.0.0.1:55465',rest='http://127.0.0.1:55464',publicKey='sb_publishable_fixture_only';
+import {createHmac,createHash} from "node:crypto";
+const scaleMode=Deno.env.get('COMMUNITY_SCALE_FIXTURE')==='1';
+export const api=scaleMode?'http://127.0.0.1:55475':'http://127.0.0.1:55465',rest=scaleMode?'http://127.0.0.1:55474':'http://127.0.0.1:55464',publicKey='sb_publishable_fixture_only';
 const secret='buildmap-local-fixture-only-32-byte-secret';
 export const userIds={owner:'11111111-1111-4111-8111-111111111111',other:'22222222-2222-4222-8222-222222222222',developerA:'33333333-3333-4333-8333-333333333333',developerB:'44444444-4444-4444-8444-444444444444',developerC:'55555555-5555-4555-8555-555555555555'};
-const users=Object.fromEntries(Object.entries(userIds).map(([role,id])=>[role,{id,aud:'authenticated',role:'authenticated',email:`${role.toLowerCase()}@fixture.invalid`,app_metadata:{},user_metadata:{},created_at:'2026-01-01T00:00:00Z'}]));
+const scaleIds=Object.fromEntries(Array.from({length:1000},(_,i)=>{const n=i+1,x=createHash('sha256').update('buildmap-qa-scale-20261230:p'+n+'auth').digest('hex');return ['dev'+String(n).padStart(4,'0'),x.slice(0,8)+'-'+x.slice(8,12)+'-4'+x.slice(13,16)+'-8'+x.slice(17,20)+'-'+x.slice(20,32)]}));
+const users=Object.fromEntries(Object.entries(scaleMode?scaleIds:userIds).map(([role,id])=>[role,{id,aud:'authenticated',role:'authenticated',email:`${role.toLowerCase()}@fixture.invalid`,app_metadata:{},user_metadata:{},created_at:'2026-01-01T00:00:00Z'}]));
 export const tokens=new Map<string,Row>();type Row=Record<string,any>;
 const reply=(v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json'}});
 function tokenFor(user:Row){const now=Math.floor(Date.now()/1000),h=btoa(JSON.stringify({alg:'HS256',typ:'JWT'})).replaceAll('=',''),p=btoa(JSON.stringify({sub:user.id,role:'authenticated',aud:'authenticated',iat:now,exp:now+3600,jti:crypto.randomUUID()})).replaceAll('=','').replaceAll('+','-').replaceAll('/','_'),sig=createHmac('sha256',secret).update(`${h}.${p}`).digest('base64url');const token=`${h}.${p}.${sig}`;tokens.set(token,user);return token;}

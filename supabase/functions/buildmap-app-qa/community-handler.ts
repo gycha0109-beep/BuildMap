@@ -22,6 +22,7 @@ function pageArgs(q:URLSearchParams){
 function queryKeys(q:URLSearchParams,allowed:string[]){if([...q.keys()].some(k=>!allowed.includes(k))||new Set(q.keys()).size!==[...q.keys()].length)input();}
 function readCall(route:string,q:URLSearchParams):Call{
  const [name,id,extra]=route.split("/");if(extra)input();
+ if(name==="collaborations"&&!id){queryKeys(q,["before","beforeId","limit"]);return{rpc:"community_collaborations",args:pageArgs(q)}}
  if(name==="context"&&!id){queryKeys(q,[]);return{rpc:"community_get_me",args:{}}}
  if(name==="feed"&&!id){queryKeys(q,["mode","before","beforeId","limit"]);return{rpc:"community_feed",args:{p_mode:choice(q.get("mode")??"latest",["latest","following"]),...pageArgs(q)}}}
  if((name==="profiles"||name==="projects")&&!id){queryKeys(q,["q","limit"]);const value=q.get("limit")===null?20:Number(q.get("limit"));if(!Number.isInteger(value)||value<1||value>30)input();return{rpc:"community_"+name,args:{p_query:str(q.get("q")??"",100),p_limit:value}}}
@@ -40,6 +41,10 @@ function mutation(route:string,f:Fields):Call{
  if(route==="publish-update"||route==="edit-update"){requireKeys(f,["projectId","updateId","updateType","stage","body","eventAt","requestId"]);return call("community_write_update",{p_project_id:validId(f.projectId),p_update_id:route==="edit-update"?validId(f.updateId):null,p_update_type:choice(f.updateType,["milestone","decision","change","progress"]),p_stage:f.stage==null||f.stage===""?null:choice(f.stage,["idea","building","testing","beta","operating","paused","ended"]),p_body:str(f.body,2000),p_event_at:date(f.eventAt),p_request_id:validId(f.requestId)})}
  if(route==="comment"||route==="edit-comment"){requireKeys(f,["projectId","updateId","commentId","body","requestId"]);return call("community_write_comment",{p_project_id:validId(f.projectId),p_update_id:validId(f.updateId,true),p_comment_id:route==="edit-comment"?validId(f.commentId):null,p_body:str(f.body,1000),p_request_id:validId(f.requestId)})}
  if(route==="delete-update"||route==="delete-comment"){requireKeys(f,["id"]);return call("community_remove",{p_kind:route==="delete-update"?"update":"comment",p_id:validId(f.id)})}
+ if(route==="like"){requireKeys(f,["updateId","like"]);return call("community_like",{p_update_id:validId(f.updateId),p_like:bool(f.like)})}
+ if(route==="collaborate"){requireKeys(f,["projectId","body","requestId"]);return call("community_collaborate",{p_project_id:validId(f.projectId),p_body:str(f.body,1000),p_request_id:validId(f.requestId)})}
+ if(route==="respond-collaboration"){requireKeys(f,["collaborationId","accept"]);return call("community_respond_collaboration",{p_collaboration_id:validId(f.collaborationId),p_accept:bool(f.accept)})}
+ if(route==="cancel-collaboration"){requireKeys(f,["collaborationId"]);return call("community_cancel_collaboration",{p_collaboration_id:validId(f.collaborationId)})}
  if(route==="follow"){requireKeys(f,["kind","targetId","follow"]);return call("community_follow",{p_kind:choice(f.kind,["person","project"]),p_target_id:validId(f.targetId),p_follow:bool(f.follow)})}
  if(route==="block"){requireKeys(f,["builderId","block"]);return call("community_block",{p_builder_id:validId(f.builderId),p_block:bool(f.block)})}
  if(route==="report"){requireKeys(f,["kind","id","reason"]);return call("community_report",{p_kind:choice(f.kind,["person","profile","project","update","comment"])==="person"?"profile":f.kind,p_id:validId(f.id),p_reason:str(f.reason,500)})}
@@ -71,7 +76,7 @@ export function makeCommunityHandler(env:RuntimeEnv){
    try{
     if(call.mutation){if(!env.writeEnabled&&!env.fixtureLoopback)return done(503,{error:"COMMUNITY_WRITE_PENDING"});const auth=await ctx.client.auth.getUser();if(auth.error||!auth.data.user)return done(401,{error:"AUTH_REQUIRED"});}
     const result=await ctx.client.rpc(call.rpc,call.args);
-    if(result.error){const c=result.error.code;if(c==="P0001"&&["community_follow_limit","community_update_rate_limit","community_comment_rate_limit","community_write_rate_limit","community_report_rate_limit"].includes(result.error.message))return done(429,{error:"RATE_LIMIT"});return done(c==="42501"?403:c==="P0002"?404:c==="23505"?409:c==="22023"||c==="23514"?400:c==="P0001"?400:502,{error:c==="42501"?"FORBIDDEN":c==="P0002"?"NOT_FOUND":c==="23505"?"CONFLICT":c==="22023"||c==="23514"||c==="P0001"?"INVALID_INPUT":"COMMUNITY_FAILED"})}
+    if(result.error){const c=result.error.code;if(c==="P0001"&&["community_follow_limit","community_update_rate_limit","community_comment_rate_limit","community_write_rate_limit","community_report_rate_limit","community_social_rate_limit"].includes(result.error.message))return done(429,{error:"RATE_LIMIT"});return done(c==="42501"?403:c==="P0002"?404:c==="23505"?409:c==="22023"||c==="23514"?400:c==="P0001"?400:502,{error:c==="42501"?"FORBIDDEN":c==="P0002"?"NOT_FOUND":c==="23505"?"CONFLICT":c==="22023"||c==="23514"||c==="P0001"?"INVALID_INPUT":"COMMUNITY_FAILED"})}
     if(result.data==null)return done(404,{error:"NOT_FOUND"});
     return done(200,result.data);
    }catch{return done(502,{error:"COMMUNITY_FAILED"})}
