@@ -3,13 +3,15 @@ import {Buffer} from "node:buffer";
 import {createHash} from "node:crypto";
 import {makeApiHandler} from "./handler.ts";
 import {createFigmaAuthorization} from "./generated/lib/figma/oauth.ts";
-import {activateExistingProviderV2,disconnectProviderV2} from "./generated/lib/provider-cutover/integrations.ts";
+import {activateExistingProviderV2,disconnectProviderV2,tryConnectSharedProviderV2} from "./generated/lib/provider-cutover/integrations.ts";
 import type {Client} from "./runtime/context.ts";
 
 Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confirm, concurrency",async()=>{
  const env={url:"https://fixture.supabase.co",publicKey:"sb_publishable_fixture",origin:"https://fixture.example",providerRoutesEnabled:true,authConfirmationEnabled:true};
  const project="00000000-0000-4000-8000-000000000011",link="00000000-0000-4000-8000-000000000012",user="fixture-user";
  const fileKey="abcdefghijklmnopqrstuv",pointer="https://www.figma.com/design/"+fileKey+"/Fixture";
+ const sharedLink="00000000-0000-4000-8000-000000000013",sharedKey="bcdefghijklmnopqrstuvw",sharedPointer="https://www.figma.com/design/"+sharedKey+"/Shared";
+ let sharedProof:string|null=null,anchorDisabled=false;
  const configured={FIGMA_CLIENT_ID:"fixture-client",FIGMA_CLIENT_SECRET:"fixture-secret",FIGMA_OAUTH_STATE_SECRET:"only-fixture-state-material-not-a-live-key",FIGMA_CREDENTIAL_ENCRYPTION_KEY:Buffer.alloc(32,71).toString("base64"),FIGMA_REDIRECT_URI:env.origin+"/api/integrations/figma/callback"};
  const previous=new Map(Object.keys(configured).map(k=>[k,Deno.env.get(k)]));
  const oldFetch=globalThis.fetch;
@@ -35,7 +37,7 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
    }
    assert.equal(new Headers(reqInit?.headers).get("Authorization"),"Bearer fixture-access");
    if(url.pathname.endsWith("/meta"))return Response.json({file:{name:"Fixture file"}});
-   if(url.pathname==="/v1/files/"+fileKey)return Response.json({name:"Fixture file",version:"fixture-version",lastModified:"2026-01-01T00:00:00.000Z",document:{children:[{id:"0:1",name:"Fixture page",type:"CANVAS"}]}});
+   if(url.pathname==="/v1/files/"+fileKey||url.pathname==="/v1/files/"+sharedKey)return Response.json({name:"Fixture file",version:"fixture-version",lastModified:"2026-01-01T00:00:00.000Z",document:{children:[{id:"0:1",name:"Fixture page",type:"CANVAS"}]}});
    throw Error("unexpected mock provider path");
   };
   const auth=createFigmaAuthorization({projectId:project,linkId:link,userId:user});
@@ -62,6 +64,7 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
       if(table==="builder_profiles")data={id:isOwner||confirmed?"fixture-builder":"fixture-other-builder"};
       if(table==="projects"&&filters.get("owner_builder_profile_id")==="fixture-builder")data={id:project};
       if(table==="project_links"&&isOwner&&filters.get("id")===link&&filters.get("project_id")===project)data={id:link,url:pointer};
+      if(table==="project_links"&&isOwner&&filters.get("id")===sharedLink&&filters.get("project_id")===project)data={id:sharedLink,url:sharedPointer};
       if(table==="integration_bindings"&&isOwner&&saved)data={external_connection_id:saved.p_figma_user_id,external_resource_id:saved.p_resource_id,external_resource_type:saved.p_resource_type,binding_proof:badProof?"not-the-proof":saved.p_binding_proof};
       return{data,error:null};
      }};
@@ -71,6 +74,20 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
      assert.equal(isOwner,true);
      if(name==="claim_provider_v2_connect")return Promise.resolve({data:{ok:true,lease_id:"00000000-0000-4000-8000-000000000091"},error:null});
     if(name==="release_provider_v2_connect")return Promise.resolve({data:{ok:true},error:null});
+    if(name==="get_provider_v2_shared_context"){
+      if(v2row?.status!=="active")return Promise.resolve({data:{kind:"none"},error:null});
+      const isAnchor=args.p_link===link;
+      return Promise.resolve({data:{kind:isAnchor?"anchor":"shared",link_id:args.p_link,url:isAnchor?pointer:sharedPointer,builder_profile_id:continuity.builder_profile_id,project_id:project,generation_id:v2row.generation_id,anchor_link_id:link,subject:"fixture-figma-user",workspace:null,authorizer:null,fingerprint:"f".repeat(64),connected:isAnchor?!anchorDisabled:!!sharedProof,resource_id:isAnchor?fileKey:sharedKey,resource_type:"file",proof:sharedProof},error:null});
+    }
+    if(name==="save_provider_v2_shared_resource"){
+      assert.equal(args.p_link,sharedLink);assert.equal(args.p_resource_id,sharedKey);assert.equal(args.p_generation,v2row?.generation_id);sharedProof=String(args.p_proof);return Promise.resolve({data:{ok:true},error:null});
+    }
+    if(name==="disconnect_provider_v2_resource"&&v2row){
+      if(args.p_link===link)anchorDisabled=true;else sharedProof=null;
+      if(anchorDisabled&&!sharedProof){v2row.status="disconnected";v2row.access_token_ciphertext=null;v2row.refresh_token_ciphertext=null;}
+      return Promise.resolve({data:{ok:true},error:null});
+    }
+    if(name==="reconnect_provider_v2_anchor"){anchorDisabled=false;return Promise.resolve({data:{ok:true},error:null});}
     if(name==="get_provider_v2_link_kind")return Promise.resolve({data:{kind:nativeExists?"existing":"new"},error:null});
     if(name==="create_provider_v2_native_binding"){
       assert.equal(native,true);assert.equal(args.p_pointer_url,pointer);assert.equal(args.p_subject,"fixture-figma-user");
@@ -164,8 +181,20 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
   const nativeGeneration=new URL(nativeStage.headers.get("Location")!).searchParams.get("generationId")!;
   await activateExistingProviderV2(mockClient(request(read)),link,"figma",nativeGeneration);
   assert.equal((await run(request(read))).status,200);
+  previous.set("BUILDMAP_PROVIDER_V2_SHARED_ENABLED",Deno.env.get("BUILDMAP_PROVIDER_V2_SHARED_ENABLED"));
+  Deno.env.set("BUILDMAP_PROVIDER_V2_SHARED_ENABLED","1");
+  const sharedRead="/api/projects/"+project+"/integrations/figma/context?linkId="+sharedLink;
+  const exchanges=providerCalls.filter(x=>x==="/v1/oauth/token").length;
+  assert.equal(await tryConnectSharedProviderV2(mockClient(request(sharedRead)),project,sharedLink,"figma"),true);
+  assert.equal(providerCalls.filter(x=>x==="/v1/oauth/token").length,exchanges);
+  const sharedResponse=await run(request(sharedRead));assert.equal(sharedResponse.status,200);assert.equal((await sharedResponse.json()).fileKey,sharedKey);
+  const proof=sharedProof;sharedProof="q".repeat(43);assert.equal((await run(request(sharedRead))).status,409);sharedProof=proof;
   await disconnectProviderV2(mockClient(request(read)),link,"figma");
-  assert.equal((await run(request(read))).status,409);assert.equal(JSON.stringify(saved),old);
+  assert.equal((await run(request(read))).status,409);assert.equal((await run(request(sharedRead))).status,200);
+  assert.equal(await tryConnectSharedProviderV2(mockClient(request(read)),project,link,"figma"),true);assert.equal((await run(request(read))).status,200);
+  await disconnectProviderV2(mockClient(request(read)),link,"figma");
+  await disconnectProviderV2(mockClient(request(sharedRead)),sharedLink,"figma");
+  assert.equal((await run(request(sharedRead))).status,409);assert.equal(JSON.stringify(saved),old);
  }finally{
   globalThis.fetch=oldFetch;
   for(const [k,v] of previous){if(v===undefined)Deno.env.delete(k);else Deno.env.set(k,v);}

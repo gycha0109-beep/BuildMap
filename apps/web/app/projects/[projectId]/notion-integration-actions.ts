@@ -1,6 +1,6 @@
 "use server";
 import { providerV2Mode,providerCanStage,providerNativeEnabled } from "@/lib/provider-cutover/v2";
-import { activateExistingProviderV2, preflightProviderV2,disconnectProviderV2 } from "@/lib/provider-cutover/integrations";
+import { activateExistingProviderV2, preflightProviderV2,disconnectProviderV2,tryConnectSharedProviderV2 } from "@/lib/provider-cutover/integrations";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -85,6 +85,9 @@ export async function beginNotionReadConnectionAction(
       revalidatePath(`/projects/${projectId}/integrations`);
       redirect(integrationsPath(projectId,{updated:"notion-v2-activated"}));
     }
+    let shared=false;
+    try{shared=await tryConnectSharedProviderV2(supabase,projectId,linkId,"notion");}catch{redirect(integrationsPath(projectId,{error:"notion-binding-save"}));}
+    if(shared){revalidatePath(`/projects/${projectId}/integrations`);redirect(integrationsPath(projectId,{updated:"notion-read-connected"}));}
     try{await preflightProviderV2(supabase,linkId,"notion");}catch{redirect(integrationsPath(projectId,{error:"notion-binding-save"}));}
   }
   redirect(

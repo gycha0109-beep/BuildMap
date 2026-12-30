@@ -1,4 +1,4 @@
-import {providerV2Mode,providerCanStage,isActiveProviderV2} from "@/lib/provider-cutover/v2";
+import {providerV2Mode,providerCanStage,providerSharedEnabled,isActiveProviderV2} from "@/lib/provider-cutover/v2";
 import {beginFigmaReadConnectionAction} from "../figma-integration-actions";
 import {verifyGitHubBindingForMode} from "@/lib/provider-cutover/github";
 import { FigmaIntegrationNotice } from "@/components/buildmap/figma-integration-notice";
@@ -264,6 +264,8 @@ export default async function ProjectIntegrationsPage({
   const addNotionResource = addNotionResourceAction.bind(null, projectId);
   const setNotionVisibility = setNotionResourceVisibilityAction.bind(null, projectId);
   const removeNotionResource = removeNotionResourceAction.bind(null, projectId);
+  const sharedNotionConnected=new Set<string>();
+  if(providerSharedEnabled())for(const link of notionRows){if(await isActiveProviderV2(supabase,link.id,"notion"))sharedNotionConnected.add(link.id);}
   const beginNotionReadConnection = beginNotionReadConnectionAction.bind(null, projectId);
   const disconnectNotionReadConnection = disconnectNotionReadConnectionAction.bind(null, projectId);
 
@@ -520,8 +522,9 @@ export default async function ProjectIntegrationsPage({
             {notionRows.map((link) => {
               const isPublic = link.visibility_status === "public";
               const binding = validNotionBindings.get(link.id);
+              const connected=Boolean(binding)||sharedNotionConnected.has(link.id);
               const bindingInvalid = invalidNotionBindingIds.has(link.id);
-              const storedBindingExists = notionBindingRows.some(
+              const storedBindingExists = connected||notionBindingRows.some(
                 (row) => row.project_link_id === link.id,
               );
 
@@ -533,7 +536,7 @@ export default async function ProjectIntegrationsPage({
                         <Badge tone="review">Notion</Badge>
                         {isPublic ? <Badge tone="success">Public pointer</Badge> : <Badge>Internal pointer</Badge>}
                         <Badge>Pointer linked</Badge>
-                        {binding ? <Badge tone="success">Read connected</Badge> : null}
+                        {connected ? <Badge tone="success">Read connected</Badge> : null}
                         {bindingInvalid ? <Badge tone="review">Reconnect required</Badge> : null}
                         {!notionOAuthConfigured && storedBindingExists ? <Badge>Read config missing</Badge> : null}
                         <span>Linked {formatDateTime(link.created_at)}</span>
@@ -578,7 +581,7 @@ export default async function ProjectIntegrationsPage({
                             <button className="button secondary" type="submit">Read access 해제</button>
                           </form>
                         ) : null}
-                        {!binding ? (
+                        {!connected ? (
                           <form action={beginNotionReadConnection}>
                             <input name="linkId" type="hidden" value={link.id} />
                             <button className="button" disabled={!notionOAuthConfigured} type="submit">
@@ -589,7 +592,7 @@ export default async function ProjectIntegrationsPage({
                       </div>
                     </div>
 
-                    {binding ? (
+                    {connected ? (
                       <NotionResourcePreview projectId={projectId} linkId={link.id} />
                     ) : bindingInvalid ? (
                       <div className="alert" style={{ marginTop: 14 }}>

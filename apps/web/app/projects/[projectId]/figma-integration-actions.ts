@@ -1,6 +1,6 @@
 "use server";
 import { providerV2Mode,providerCanStage,providerNativeEnabled } from "@/lib/provider-cutover/v2";
-import { activateExistingProviderV2, preflightProviderV2,disconnectProviderV2 } from "@/lib/provider-cutover/integrations";
+import { activateExistingProviderV2, preflightProviderV2,disconnectProviderV2,tryConnectSharedProviderV2 } from "@/lib/provider-cutover/integrations";
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -75,6 +75,9 @@ export async function beginFigmaReadConnectionAction(projectId: string, formData
       revalidatePath(`/projects/${projectId}/integrations`);
       redirect(integrationsPath(projectId,{updated:"figma-v2-activated"}));
     }
+    let shared=false;
+    try{shared=await tryConnectSharedProviderV2(supabase,projectId,linkId,"figma");}catch{redirect(integrationsPath(projectId,{error:"figma-binding-save"}));}
+    if(shared){revalidatePath(`/projects/${projectId}/integrations`);redirect(integrationsPath(projectId,{updated:"figma-read-connected"}));}
     try{await preflightProviderV2(supabase,linkId,"figma");}catch{redirect(integrationsPath(projectId,{error:"figma-binding-save"}));}
   }
   const authorization = createFigmaAuthorization({ projectId, linkId, userId: user.id });

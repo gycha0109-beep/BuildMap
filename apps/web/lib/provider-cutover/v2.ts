@@ -151,5 +151,39 @@ export async function releaseActiveProviderV2Refresh(rpc:ProviderV2Rpc,g:Generat
 
 export async function isActiveProviderV2(rpc:ProviderV2Rpc,link:string,provider:Provider,env:NodeJS.ProcessEnv=process.env){
  if(providerV2Mode(env)!=="active")return false;
+ if(providerSharedEnabled(env)){try{await resolveSharedResourceV2(rpc,link,provider,env);return true;}catch{return false;}}
  try{const g=generation(await call(rpc,"get_provider_oauth_v2",{p_project_link_id:link,p_provider:provider,p_generation_id:null,p_mode:"active"}),provider,link,"active");verifyProof(g,"binding",env);verifyProof(g,"activation",env);return true;}catch{return false;}
+}
+
+export function providerSharedEnabled(env:NodeJS.ProcessEnv=process.env){return providerNativeEnabled(env)&&env.BUILDMAP_PROVIDER_V2_SHARED_ENABLED==="1"}
+export type SharedContext={kind:"anchor"|"shared"|"none"|"ambiguous"|"history_blocked"|"unavailable";link_id?:string;url?:string;builder_profile_id?:string;project_id?:string;generation_id?:string;anchor_link_id?:string;subject?:string;workspace?:string|null;authorizer?:string|null;fingerprint?:string;connected?:boolean;expected_resource_id?:string|null;expected_resource_type?:string|null;resource_id?:string|null;resource_type?:string|null;proof?:string|null}
+export async function getSharedProviderContext(rpc:ProviderV2Rpc,link:string,provider:Provider,env:NodeJS.ProcessEnv=process.env):Promise<SharedContext>{
+ if(!providerSharedEnabled(env))return {kind:"none"};
+ const c=record(await call(rpc,"get_provider_v2_shared_context",{p_link:link,p_provider:provider})) as SharedContext;
+ if(!["anchor","shared","none","ambiguous","history_blocked","unavailable"].includes(c.kind))throw Error("Invalid shared provider response");
+ if((c.kind==="anchor"||c.kind==="shared")&&(c.link_id!==link||!c.url||!c.generation_id||!UUID.test(c.generation_id)||!c.anchor_link_id||!UUID.test(c.anchor_link_id)||!c.builder_profile_id||!UUID.test(c.builder_profile_id)))throw Error("Shared provider identity mismatch");
+ return c;
+}
+function sharedProof(c:SharedContext,provider:Provider,resourceId:string,resourceType:string,env:NodeJS.ProcessEnv){
+ return createHmac("sha256",serverKey(provider,"PROOF_KEY",env)).update(JSON.stringify(["buildmap-shared-resource-v2",provider,c.generation_id,c.anchor_link_id,c.builder_profile_id,c.project_id,c.link_id,c.url,c.subject,c.workspace,c.authorizer,c.fingerprint,resourceId,resourceType])).digest("base64url");
+}
+export async function loadSharedAnchor(rpc:ProviderV2Rpc,c:SharedContext,provider:Provider,env:NodeJS.ProcessEnv=process.env){
+ if(!c.anchor_link_id||!c.generation_id)throw Error("Missing shared anchor");
+ const loaded=await loadActiveProviderV2(rpc,c.anchor_link_id,provider,env),g=loaded.generation;
+ if(g.generation_id!==c.generation_id||g.builder_profile_id!==c.builder_profile_id||g.provider_subject!==c.subject||g.workspace_id!==(c.workspace??null)||g.authorizer_user_id!==(c.authorizer??null))throw Error("Shared provider anchor mismatch");
+ return loaded;
+}
+export async function resolveSharedResourceV2(rpc:ProviderV2Rpc,link:string,provider:Provider,env:NodeJS.ProcessEnv=process.env){
+ const c=await getSharedProviderContext(rpc,link,provider,env);
+ if(!c.connected||!(c.kind==="anchor"||c.kind==="shared"))throw Error("Provider resource disconnected");
+ const loaded=await loadSharedAnchor(rpc,c,provider,env);
+ if(c.kind==="anchor")return {...loaded,resourceId:loaded.generation.resource_id,resourceType:loaded.generation.resource_type,url:loaded.generation.url,anchorLink:link};
+ if(!c.resource_id||!c.resource_type||!c.proof||!c.fingerprint||!/^[a-f0-9]{64}$/.test(c.fingerprint)||!/^[A-Za-z0-9_-]{43}$/.test(c.proof)||!timingSafeEqual(Buffer.from(c.proof),Buffer.from(sharedProof(c,provider,c.resource_id,c.resource_type,env))))throw Error("Shared resource proof invalid");
+ return {...loaded,resourceId:c.resource_id,resourceType:c.resource_type,url:c.url,anchorLink:c.anchor_link_id!};
+}
+export async function saveSharedResourceV2(rpc:ProviderV2Rpc,c:SharedContext,provider:Provider,resourceId:string,resourceType:string,env:NodeJS.ProcessEnv=process.env){
+ if(!providerSharedEnabled(env)||c.kind!=="shared"||!c.link_id||!c.generation_id||!c.fingerprint)throw Error("Shared resource unavailable");
+ if(c.expected_resource_id&&(provider==="notion"?c.expected_resource_id.replaceAll("-","").toLowerCase()!==resourceId.replaceAll("-","").toLowerCase():c.expected_resource_id!==resourceId)||c.expected_resource_type&&c.expected_resource_type!==resourceType)throw Error("Historical resource continuity mismatch");
+ const row=record(await call(rpc,"save_provider_v2_shared_resource",{p_link:c.link_id,p_provider:provider,p_generation:c.generation_id,p_fingerprint:c.fingerprint,p_resource_id:resourceId,p_resource_type:resourceType,p_proof:sharedProof(c,provider,resourceId,resourceType,env)}));
+ if(row.ok!==true)throw Error("Shared resource save failed");
 }

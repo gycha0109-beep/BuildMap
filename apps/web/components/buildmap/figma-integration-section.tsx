@@ -1,4 +1,4 @@
-import {providerV2Mode,isActiveProviderV2} from "@/lib/provider-cutover/v2";
+import {providerV2Mode,providerSharedEnabled,isActiveProviderV2} from "@/lib/provider-cutover/v2";
 import { FigmaContextPreview } from "@/components/buildmap/figma-context-preview";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/buildmap/presentation";
@@ -103,6 +103,8 @@ export async function FigmaIntegrationSection({ projectId }: { projectId: string
   const addFigmaResource = addFigmaResourceAction.bind(null, projectId);
   const setFigmaVisibility = setFigmaResourceVisibilityAction.bind(null, projectId);
   const removeFigmaResource = removeFigmaResourceAction.bind(null, projectId);
+  const sharedConnected=new Set<string>();
+  if(providerSharedEnabled())for(const link of figmaRows){if(await isActiveProviderV2(supabase,link.id,"figma"))sharedConnected.add(link.id);}
   const beginFigmaReadConnection = beginFigmaReadConnectionAction.bind(null, projectId);
   const disconnectFigmaReadConnection = disconnectFigmaReadConnectionAction.bind(null, projectId);
 
@@ -183,8 +185,9 @@ export async function FigmaIntegrationSection({ projectId }: { projectId: string
             {figmaRows.map((link) => {
               const isPublic = link.visibility_status === "public";
               const binding = validFigmaBindings.get(link.id);
+              const connected=Boolean(binding)||sharedConnected.has(link.id);
               const bindingInvalid = invalidFigmaBindingIds.has(link.id);
-              const activeBindingExists = figmaBindingRows.some(
+              const activeBindingExists = connected||figmaBindingRows.some(
                 (row) => row.project_link_id === link.id,
               );
               const pointer = parseCanonicalFigmaResourceUrl(link.url);
@@ -197,7 +200,7 @@ export async function FigmaIntegrationSection({ projectId }: { projectId: string
                         <Badge tone="primary">Figma</Badge>
                         {pointer?.nodeId ? <Badge tone="review">Node pointer</Badge> : <Badge>File pointer</Badge>}
                         {isPublic ? <Badge tone="success">Public pointer</Badge> : <Badge>Internal pointer</Badge>}
-                        {binding ? <Badge tone="success">Read connected</Badge> : null}
+                        {connected ? <Badge tone="success">Read connected</Badge> : null}
                         {bindingInvalid ? <Badge tone="review">Reconnect required</Badge> : null}
                         {!figmaOAuthConfigured && activeBindingExists ? <Badge>Read config missing</Badge> : null}
                         <span>Linked {formatDateTime(link.created_at)}</span>
@@ -242,7 +245,7 @@ export async function FigmaIntegrationSection({ projectId }: { projectId: string
                             <button className="button secondary" type="submit">Read access 해제</button>
                           </form>
                         ) : null}
-                        {!binding ? (
+                        {!connected ? (
                           <form action={beginFigmaReadConnection}>
                             <input name="linkId" type="hidden" value={link.id} />
                             <button className="button" disabled={!figmaOAuthConfigured} type="submit">
@@ -253,7 +256,7 @@ export async function FigmaIntegrationSection({ projectId }: { projectId: string
                       </div>
                     </div>
 
-                    {binding ? (
+                    {connected ? (
                       <FigmaContextPreview projectId={projectId} linkId={link.id} />
                     ) : bindingInvalid ? (
                       <div className="alert" style={{ marginTop: 14 }}>

@@ -1,0 +1,51 @@
+begin;
+insert into public.user_profiles values('00000000-0000-4000-8000-000000000101','00000000-0000-4000-8000-000000000111'),('00000000-0000-4000-8000-000000000102','00000000-0000-4000-8000-000000000112');
+insert into public.builder_profiles values('00000000-0000-4000-8000-000000000121','00000000-0000-4000-8000-000000000101'),('00000000-0000-4000-8000-000000000122','00000000-0000-4000-8000-000000000102');
+insert into public.projects values('00000000-0000-4000-8000-000000000131','00000000-0000-4000-8000-000000000121',null),('00000000-0000-4000-8000-000000000132','00000000-0000-4000-8000-000000000121',null);
+insert into public.project_links values('00000000-0000-4000-8000-000000000141','00000000-0000-4000-8000-000000000131','figma','https://figma.example/file',null),('00000000-0000-4000-8000-000000000142','00000000-0000-4000-8000-000000000132','figma','https://figma.example/other',null),('00000000-0000-4000-8000-000000000143','00000000-0000-4000-8000-000000000132','figma','https://figma.example/historical',null),('00000000-0000-4000-8000-000000000144','00000000-0000-4000-8000-000000000132','figma','https://figma.example/wrong',null);
+insert into public.integration_bindings(id,project_link_id,created_by_builder_profile_id,provider,external_connection_id,external_resource_id,external_resource_type,external_resource_label,binding_proof,status,archived_at)
+values('00000000-0000-4000-8000-000000000153','00000000-0000-4000-8000-000000000143','00000000-0000-4000-8000-000000000121','figma','user','historical','file','Historical',repeat('h',43),'disconnected',now()),
+('00000000-0000-4000-8000-000000000154','00000000-0000-4000-8000-000000000144','00000000-0000-4000-8000-000000000121','figma','other-user','wrong','file','Historical',repeat('h',43),'disconnected',now());
+create temp table history_snapshot as select jsonb_agg(to_jsonb(b) order by id) snapshot from public.integration_bindings b where status='disconnected';
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000112',false);
+do $$begin begin perform public.get_provider_v2_shared_context('00000000-0000-4000-8000-000000000141','figma');raise exception 'cross owner allowed';exception when insufficient_privilege then null;end;end$$;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000111',false);
+do $$declare a uuid:='00000000-0000-4000-8000-000000000141'; b uuid:='00000000-0000-4000-8000-000000000142'; h uuid:='00000000-0000-4000-8000-000000000143'; wrong uuid:='00000000-0000-4000-8000-000000000144';g uuid:='00000000-0000-4000-8000-000000000151';c jsonb;f text;
+begin
+ perform public.create_provider_v2_native_binding(a,'figma','https://figma.example/file','user',null,null,'file','file','Fixture');
+ c:=public.get_provider_v2_continuity(a,'figma');f:=c->>'fingerprint';
+ perform public.stage_provider_oauth_v2(g,a,'figma',f,'user',null,null,'file','file',repeat('a',43),'v2.synthetic.access.fixture','v2.synthetic.refresh.fixture',now()+interval '1 hour');
+ perform public.activate_provider_oauth_v2(a,'figma',g,f,repeat('b',43));
+ c:=public.get_provider_v2_shared_context(b,'figma');
+ if c->>'kind'<>'shared' or c->>'generation_id'<>g::text or c->>'connected'<>'false' then raise exception 'shared availability missing';end if;
+ perform public.save_provider_v2_shared_resource(b,'figma',g,c->>'fingerprint','other','file',repeat('c',43));
+ if public.get_provider_v2_shared_context(b,'figma')->>'connected'<>'true' then raise exception 'shared link unavailable';end if;
+ if public.get_provider_v2_shared_context(wrong,'figma')->>'kind'<>'history_blocked' then raise exception 'wrong historical user allowed';end if;
+ c:=public.get_provider_v2_shared_context(h,'figma');
+ if c->>'expected_resource_id'<>'historical' then raise exception 'historical continuity lost';end if;
+ begin perform public.save_provider_v2_shared_resource(h,'figma',g,c->>'fingerprint','wrong','file',repeat('d',43));raise exception 'wrong historical resource allowed';exception when invalid_parameter_value then null;end;
+ perform public.save_provider_v2_shared_resource(h,'figma',g,c->>'fingerprint','historical','file',repeat('d',43));
+ if public.retire_provider_oauth_v2(a,'figma',g)->>'ok'<>'false' then raise exception 'shared group retired early';end if;
+ perform public.disconnect_provider_v2_resource(a,'figma');
+ if public.get_provider_v2_shared_context(a,'figma')->>'connected'<>'false' then raise exception 'anchor not disabled';end if;
+ if public.get_provider_v2_shared_context(b,'figma')->>'connected'<>'true' then raise exception 'dependent connection lost';end if;
+ perform public.reconnect_provider_v2_anchor(a,'figma',g);
+ if public.get_provider_v2_shared_context(a,'figma')->>'connected'<>'true' then raise exception 'anchor reconnect failed';end if;
+ perform public.disconnect_provider_v2_resource(a,'figma');
+ perform public.disconnect_provider_v2_resource(b,'figma');
+ if public.get_provider_v2_shared_context(h,'figma')->>'connected'<>'true' then raise exception 'historical shared link lost';end if;
+ perform public.disconnect_provider_v2_resource(h,'figma');
+ if public.get_provider_oauth_v2(a,'figma',null,'active')->>'ok'<>'false' then raise exception 'last connection not retired';end if;
+ if public.get_provider_v2_link_kind(h,'figma')->>'kind'<>'historical_reconnect' then raise exception 'historical reconnect unavailable';end if;
+ begin perform public.create_provider_v2_native_binding(h,'figma','https://figma.example/historical','wrong-user',null,null,'historical','file','History');raise exception 'historical wrong subject accepted';exception when invalid_parameter_value then null;end;
+ begin perform public.create_provider_v2_native_binding(h,'figma','https://figma.example/historical','user',null,null,'wrong','file','History');raise exception 'historical wrong resource accepted';exception when invalid_parameter_value then null;end;
+ perform public.create_provider_v2_native_binding(h,'figma','https://figma.example/historical','user',null,null,'historical','file','History');
+ if public.get_provider_v2_continuity(h,'figma')->>'resource_id'<>'historical' then raise exception 'historical new binding missing';end if;
+end$$;
+reset role;
+do $$begin
+ if (select snapshot from history_snapshot) is distinct from (select jsonb_agg(to_jsonb(b) order by id) from public.integration_bindings b where status='disconnected') then raise exception 'historical binding changed';end if;
+ if (select count(*) from private.provider_oauth_credentials_v2 where builder_profile_id='00000000-0000-4000-8000-000000000121')<>1 then raise exception 'duplicate credential group';end if;
+end$$;
+rollback;

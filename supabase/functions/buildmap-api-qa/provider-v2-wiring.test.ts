@@ -4,13 +4,15 @@ import {createHash,generateKeyPairSync} from "node:crypto";
 import {makeApiHandler} from "./handler.ts";
 import {createNotionAuthorization} from "./generated/lib/notion/oauth.ts";
 import {createGitHubOAuthSession} from "./generated/lib/github/app.ts";
-import {activateExistingProviderV2} from "./generated/lib/provider-cutover/integrations.ts";
+import {activateExistingProviderV2,tryConnectSharedProviderV2} from "./generated/lib/provider-cutover/integrations.ts";
 import type {Client} from "./runtime/context.ts";
 
 Deno.test("Notion and GitHub staged authorization preserves old binding and reads only verified V2",async()=>{
  const env={url:"https://fixture.supabase.co",publicKey:"sb_publishable_fixture",origin:"https://fixture.example",providerRoutesEnabled:true};
  const project="00000000-0000-4000-8000-000000000011",notionLink="00000000-0000-4000-8000-000000000012",githubLink="00000000-0000-4000-8000-000000000013",user="fixture-user";
  const page="00000000-0000-4000-8000-000000000019",notionUrl="https://www.notion.so/"+page.replaceAll("-",""),githubUrl="https://github.com/example/fixture";
+ const sharedLink="00000000-0000-4000-8000-000000000014",sharedPage="00000000-0000-4000-8000-000000000020",sharedUrl="https://www.notion.so/"+sharedPage.replaceAll("-","");
+ let sharedProof:string|null=null,sharedWrongWorkspace=false;
  const {privateKey}=generateKeyPairSync("rsa",{modulusLength:2048,privateKeyEncoding:{type:"pkcs8",format:"pem"},publicKeyEncoding:{type:"spki",format:"pem"}});
  const config={BUILDMAP_PROVIDER_V2_MODE:"staged",NOTION_V2_APP_CONFIRMED:"1",NOTION_CLIENT_ID:"old-client",NOTION_CLIENT_ID_V2:"new-client",NOTION_CLIENT_SECRET_V2:"fixture-new-secret",NOTION_OAUTH_STATE_SECRET_V2:"fixture-notion-secret-not-live-more-than-32",NOTION_CREDENTIAL_ENCRYPTION_KEY_V2:Buffer.alloc(32,51).toString("base64"),NOTION_CREDENTIAL_PROOF_KEY_V2:Buffer.alloc(32,52).toString("base64"),NOTION_REDIRECT_URI_V2:env.origin+"/api/integrations/notion/callback",GITHUB_V2_SAME_APP_CONFIRMED:"1",GITHUB_APP_ID:"900",GITHUB_APP_CLIENT_ID:"fixture-same-app",GITHUB_APP_CLIENT_SECRET_V2:"fixture-additive-client-secret",GITHUB_APP_PRIVATE_KEY_V2:privateKey,GITHUB_APP_SLUG:"fixture-app",GITHUB_APP_STATE_SECRET_V2:"fixture-github-state-secret-not-live-more-than-32",GITHUB_APP_CALLBACK_URL_V2:env.origin+"/api/integrations/github/callback"};
  const previous=new Map(Object.keys(config).map(k=>[k,Deno.env.get(k)]));
@@ -28,8 +30,9 @@ Deno.test("Notion and GitHub staged authorization preserves old binding and read
    if(url.origin==="https://api.notion.com"){
     if(url.pathname==="/v1/oauth/token")return Response.json({access_token:"fixture-notion-access",refresh_token:"fixture-notion-refresh",bot_id:"new-bot",workspace_id:wrongWorkspace?"wrong":"workspace",owner:{type:"user",user:{id:"authorizer"}}});
     assert.equal(new Headers(req?.headers).get("Authorization"),"Bearer fixture-notion-access");
+    if(url.pathname==="/v1/pages/"+sharedPage)return Response.json({id:sharedPage,object:"page",properties:{title:{type:"title",title:[{plain_text:"Shared notion"}]}}});
     if(url.pathname==="/v1/pages/"+page)return Response.json({id:page,object:"page",properties:{title:{type:"title",title:[{plain_text:"Fixture notion"}]}}});
-    if(url.pathname==="/v1/blocks/"+page+"/children")return Response.json({results:[],has_more:false});
+    if(url.pathname==="/v1/blocks/"+page+"/children"||url.pathname==="/v1/blocks/"+sharedPage+"/children")return Response.json({results:[],has_more:false});
     throw Error("unexpected Notion call");
    }
    if(url.origin==="https://github.com"&&url.pathname==="/login/oauth/access_token"){
@@ -48,11 +51,16 @@ Deno.test("Notion and GitHub staged authorization preserves old binding and read
    from:(table:string)=>{
     const filters=new Map<string,unknown>();
     const chain={select:()=>chain,eq:(k:string,v:unknown)=>{filters.set(k,v);return chain;},is:()=>chain,limit:()=>chain,maybeSingle:async()=>{
-     const data=table==="user_profiles"?{id:"fixture-profile"}:table==="builder_profiles"?{id:"fixture-builder"}:table==="projects"?{id:project}:table==="project_links"?{id:filters.get("id"),url:filters.get("id")===notionLink?notionUrl:githubUrl}:table==="integration_bindings"?{id:githubContext.binding_id,external_connection_id:"101",external_resource_id:"103",external_resource_label:"example/fixture",binding_proof:"legacy-proof",status:"active"}:null;
+     const data=table==="user_profiles"?{id:"fixture-profile"}:table==="builder_profiles"?{id:"fixture-builder"}:table==="projects"?{id:project}:table==="project_links"?{id:filters.get("id"),url:filters.get("id")===notionLink?notionUrl:filters.get("id")===sharedLink?sharedUrl:githubUrl}:table==="integration_bindings"?{id:githubContext.binding_id,external_connection_id:"101",external_resource_id:"103",external_resource_label:"example/fixture",binding_proof:"legacy-proof",status:"active"}:null;
      return{data,error:null};
     }};return chain;
    },
    rpc:(name:string,args:Record<string,unknown>)=>{
+    if(name==="get_provider_v2_shared_context"){
+     const anchor=args.p_link===notionLink;
+     return Promise.resolve({data:{kind:anchor?"anchor":"shared",link_id:args.p_link,url:anchor?notionUrl:sharedUrl,builder_profile_id:notionContext.builder_profile_id,project_id:project,generation_id:notionRow?.generation_id,anchor_link_id:notionLink,subject:"new-bot",workspace:sharedWrongWorkspace?"wrong":"workspace",authorizer:"authorizer",fingerprint:"f".repeat(64),connected:anchor||!!sharedProof,resource_id:anchor?page:sharedPage,resource_type:"page",proof:sharedProof},error:null});
+    }
+    if(name==="save_provider_v2_shared_resource"){assert.equal(args.p_link,sharedLink);assert.equal(args.p_resource_id,sharedPage);sharedProof=String(args.p_proof);return Promise.resolve({data:{ok:true},error:null});}
     if(name==="get_provider_v2_status")return Promise.resolve({data:notionRow?{status:notionRow.status,generation_id:notionRow.generation_id,expired:false}:{status:"none"},error:null});
     if(name==="get_provider_v2_continuity")return Promise.resolve({data:notionContext,error:null});
     if(name==="stage_provider_oauth_v2"){
@@ -87,6 +95,13 @@ Deno.test("Notion and GitHub staged authorization preserves old binding and read
   Deno.env.set("BUILDMAP_PROVIDER_V2_MODE","active");
   const notionRead=await run(request("/api/projects/"+project+"/integrations/notion/resource?linkId="+notionLink));assert.equal(notionRead.status,200);assert.equal((await notionRead.json()).title,"Fixture notion");
   const ghRead=await run(request("/api/projects/"+project+"/integrations/github/activity?linkId="+githubLink));assert.equal(ghRead.status,200);
+  for(const name of ["BUILDMAP_PROVIDER_V2_NATIVE_ENABLED","BUILDMAP_PROVIDER_V2_SHARED_ENABLED"]){previous.set(name,Deno.env.get(name));Deno.env.set(name,"1");}
+  const sharedRead="/api/projects/"+project+"/integrations/notion/resource?linkId="+sharedLink;
+  const exchanges=calls.filter(x=>x.endsWith("/v1/oauth/token")).length;
+  assert.equal(await tryConnectSharedProviderV2(client(request(sharedRead)),project,sharedLink,"notion"),true);
+  const sharedResult=await run(request(sharedRead));assert.equal(sharedResult.status,200);assert.equal((await sharedResult.json()).resourceId,sharedPage);
+  assert.equal(calls.filter(x=>x.endsWith("/v1/oauth/token")).length,exchanges);
+  sharedWrongWorkspace=true;assert.equal((await run(request(sharedRead))).status,409);sharedWrongWorkspace=false;
   assert.equal(calls.some(x=>x.includes("/revoke")),false);
  }finally{globalThis.fetch=oldFetch;for(const[k,v] of previous){if(v===undefined)Deno.env.delete(k);else Deno.env.set(k,v);}}
 });
