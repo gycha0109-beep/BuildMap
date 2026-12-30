@@ -1,5 +1,5 @@
-import {preflightProviderV2} from "../../../../../lib/provider-cutover/integrations.ts";
-import { providerV2Mode, stageVerifiedProviderV2 } from "../../../../../lib/provider-cutover/v2.ts";
+import {preflightProviderV2,stageProviderConnectionV2,claimProviderConnectionV2,releaseProviderConnectionV2} from "../../../../../lib/provider-cutover/integrations.ts";
+import { providerV2Mode, providerCanStage } from "../../../../../lib/provider-cutover/v2.ts";
 import { NextRequest, NextResponse } from "../../../../../../runtime/next-server.ts";
 import { ensureBuilderContext } from "../../../../../lib/buildmap/account.ts";
 import {
@@ -32,7 +32,7 @@ function tokenExpiry(expiresIn: number) {
 
 export async function GET(request: NextRequest) {
   const migrationMode=providerV2Mode();
-  if (migrationMode === "active") return appRedirect(request,"/dashboard?error=figma-oauth-config-invalid");
+  if (migrationMode === "active" && !providerCanStage()) return appRedirect(request,"/dashboard?error=figma-oauth-config-invalid");
   if (!isFigmaOAuthConfigured()) {
     return appRedirect(request, "/dashboard?error=figma-oauth-not-configured");
   }
@@ -100,8 +100,11 @@ export async function GET(request: NextRequest) {
   }
 
   let diagnosticPhase="preflight";
+  let connectLease:string|null=null;
   try {
-    if(migrationMode==="staged")await preflightProviderV2(supabase,state.linkId,"figma");
+    if(migrationMode!=="legacy")await preflightProviderV2(supabase,state.linkId,"figma");
+    connectLease=await claimProviderConnectionV2(supabase,state.linkId,"figma");
+    if(connectLease)await preflightProviderV2(supabase,state.linkId,"figma");
     diagnosticPhase="exchange";
     const tokenSet = await exchangeFigmaAuthorizationCode(code, session.codeVerifier);
     diagnosticPhase="resource-read";
@@ -115,13 +118,13 @@ export async function GET(request: NextRequest) {
       return appRedirect(request, `${integrationPath}?error=figma-resource-not-authorized`);
     }
 
-    if (migrationMode === "staged") {
+    if (migrationMode !== "legacy") {
       diagnosticPhase="stage";
-      const staged=await stageVerifiedProviderV2(supabase,state.linkId,{
+      const staged=await stageProviderConnectionV2(supabase,state.linkId,{
         provider:"figma",providerSubject:tokenSet.figmaUserId,workspaceId:null,authorizerUserId:null,
         resourceId:resource.fileKey,resourceType:observation.resourceType,pointerUrl:link.data.url,
         accessToken:tokenSet.accessToken,refreshToken:tokenSet.refreshToken,accessTokenExpiresAt:tokenExpiry(tokenSet.expiresIn),
-      });
+      },observation.title);
       return appRedirect(request,`${integrationPath}?updated=figma-v2-staged&linkId=${encodeURIComponent(state.linkId)}&generationId=${encodeURIComponent(staged.generationId)}`);
     }
     const bindingProof = createFigmaBindingProof({
@@ -175,7 +178,9 @@ export async function GET(request: NextRequest) {
               : "figma-provider-unavailable";
       return appRedirect(request, `${integrationPath}?error=${codeName}`);
     }
-    if(migrationMode==="staged"){const safeReasons:Record<string,string>={"provider resource continuity mismatch":"resource-continuity","provider identity continuity mismatch":"identity-continuity","provider v2 operation rejected":"db-operation","missing or invalid v2 provider server key":"key-format","invalid v2 provider server key":"key-format","invalid provider v2 response":"db-response","provider staging failed":"stage-response","invalid provider token length":"token-format","server only":"server-runtime"};const reason=error instanceof Error?safeReasons[error.message]??"other":"other";console.warn("provider-cutover-diagnostic",{provider:"figma",phase:diagnosticPhase,reason,serverWindow:typeof window!=="undefined",denoRuntime:Boolean((globalThis as {Deno?:{version?:unknown}}).Deno?.version)});return appRedirect(request,`${integrationPath}?error=figma-v2-${diagnosticPhase}-${reason}`);}
+    if(migrationMode!=="legacy"){const safeReasons:Record<string,string>={"provider resource continuity mismatch":"resource-continuity","provider identity continuity mismatch":"identity-continuity","provider v2 operation rejected":"db-operation","missing or invalid v2 provider server key":"key-format","invalid v2 provider server key":"key-format","invalid provider v2 response":"db-response","provider staging failed":"stage-response","invalid provider token length":"token-format","server only":"server-runtime"};const reason=error instanceof Error?safeReasons[error.message]??"other":"other";console.warn("provider-cutover-diagnostic",{provider:"figma",phase:diagnosticPhase,reason,serverWindow:typeof window!=="undefined",denoRuntime:Boolean((globalThis as {Deno?:{version?:unknown}}).Deno?.version)});return appRedirect(request,`${integrationPath}?error=figma-v2-${diagnosticPhase}-${reason}`);}
     return appRedirect(request, `${integrationPath}?error=figma-oauth-config-invalid`);
+  } finally {
+    await releaseProviderConnectionV2(supabase,state.linkId,"figma",connectLease);
   }
 }

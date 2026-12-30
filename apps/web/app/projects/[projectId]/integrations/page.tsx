@@ -1,4 +1,4 @@
-import {providerV2Mode,isActiveProviderV2} from "@/lib/provider-cutover/v2";
+import {providerV2Mode,providerCanStage,isActiveProviderV2} from "@/lib/provider-cutover/v2";
 import {beginFigmaReadConnectionAction} from "../figma-integration-actions";
 import {verifyGitHubBindingForMode} from "@/lib/provider-cutover/github";
 import { FigmaIntegrationNotice } from "@/components/buildmap/figma-integration-notice";
@@ -290,7 +290,7 @@ export default async function ProjectIntegrationsPage({
       {query.updated && successMessages[query.updated] ? (
         <div className="alert success">{successMessages[query.updated]}</div>
       ) : null}
-      {providerV2Mode()==="staged"&&(query.updated==="figma-v2-staged"||query.updated==="notion-v2-staged")&&typeof query.linkId==="string"&&typeof query.generationId==="string" ? (
+      {providerCanStage()&&(query.updated==="figma-v2-staged"||query.updated==="notion-v2-staged")&&typeof query.linkId==="string"&&typeof query.generationId==="string" ? (
         <div className="alert">
           <p>New authorization staged. Verify the same resource again and activate the separate credential. Existing authorization records remain unchanged.</p>
           <form action={(query.updated==="figma-v2-staged"?beginFigmaReadConnectionAction:beginNotionReadConnectionAction).bind(null,projectId)}>

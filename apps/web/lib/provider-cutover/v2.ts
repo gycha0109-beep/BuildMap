@@ -15,6 +15,8 @@ export function providerV2Mode(env:NodeJS.ProcessEnv=process.env):ProviderV2Mode
  if(mode==='staged'||mode==='active')return mode
  throw Error('invalid provider migration mode')
 }
+export function providerNativeEnabled(env:NodeJS.ProcessEnv=process.env){return providerV2Mode(env)==="active"&&env.BUILDMAP_PROVIDER_V2_NATIVE_ENABLED==="1"}
+export function providerCanStage(env:NodeJS.ProcessEnv=process.env){return providerV2Mode(env)==="staged"||providerNativeEnabled(env)}
 function serverKey(provider:Provider,kind:'ENCRYPTION_KEY'|'PROOF_KEY',env:NodeJS.ProcessEnv){
  // Supabase Edge runs Deno; some runtime releases expose a server-side Window alias.
  if(typeof window!=='undefined'&&!(globalThis as {Deno?:{version?:unknown}}).Deno?.version)throw Error('server only')
@@ -97,7 +99,7 @@ function continuity(b:Binding,v:VerifiedProviderCandidate){
  }else if(!b.workspace_id||!b.authorizer_user_id||b.workspace_id!==v.workspaceId||b.authorizer_user_id!==v.authorizerUserId||v.accessTokenExpiresAt!==null)throw Error('provider identity continuity mismatch')
 }
 export async function stageVerifiedProviderV2(rpc:ProviderV2Rpc,link:string,v:VerifiedProviderCandidate,env:NodeJS.ProcessEnv=process.env){
- if(providerV2Mode(env)!=='staged')throw Error('provider staging disabled')
+ if(!providerCanStage(env))throw Error('provider staging disabled')
  const b=binding(await call(rpc,'get_provider_v2_continuity',{p_project_link_id:link,p_provider:v.provider}),v.provider,link)
  continuity(b,v)
  const g:Identity={...b,generation_id:randomUUID(),provider_subject:v.providerSubject,workspace_id:v.workspaceId,authorizer_user_id:v.authorizerUserId}
@@ -109,7 +111,7 @@ export async function stageVerifiedProviderV2(rpc:ProviderV2Rpc,link:string,v:Ve
 }
 type FreshResourceRead=(input:{accessToken:string;provider:Provider;resourceId:string;resourceType:string;pointerUrl:string})=>Promise<{resourceId:string;resourceType:string}>
 export async function activateVerifiedProviderV2(rpc:ProviderV2Rpc,link:string,provider:Provider,generationId:string,verifyFreshRead:FreshResourceRead,env:NodeJS.ProcessEnv=process.env){
- if(providerV2Mode(env)!=='staged')throw Error('provider activation disabled')
+ if(!providerCanStage(env))throw Error('provider activation disabled')
  const g=generation(await call(rpc,'get_provider_oauth_v2',{p_project_link_id:link,p_provider:provider,p_generation_id:generationId,p_mode:'staged'}),provider,link,'staged')
  if(g.generation_id!==generationId)throw Error('provider generation mismatch')
  verifyProof(g,'binding',env)

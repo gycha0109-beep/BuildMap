@@ -1,5 +1,5 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
-import {activateVerifiedProviderV2,claimActiveProviderV2Refresh,completeActiveProviderV2Refresh,loadActiveProviderV2,providerV2Mode,releaseActiveProviderV2Refresh} from "./v2";
+import {activateVerifiedProviderV2,claimActiveProviderV2Refresh,completeActiveProviderV2Refresh,loadActiveProviderV2,providerV2Mode,providerCanStage,providerNativeEnabled,stageVerifiedProviderV2,type VerifiedProviderCandidate,releaseActiveProviderV2Refresh} from "./v2";
 import {readBoundedFigmaContext,refreshFigmaTokens,verifyFigmaFileAccess} from "@/lib/figma/api";
 import {readBoundedNotionResource,refreshNotionTokens,verifyNotionProjectResource,NotionProviderError} from "@/lib/notion/api";
 import {parseCanonicalFigmaResourceUrl} from "@/lib/figma/resource";
@@ -8,7 +8,7 @@ import {parseCanonicalNotionResourceUrl} from "@/lib/notion/resource";
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const compact=(value:string)=>value.replaceAll("-","").toLowerCase();
 export async function providerStageV2(supabase:SupabaseClient,link:string,provider:"figma"|"notion",strict=false){
- if(providerV2Mode()!=="staged")return null;
+ if(!providerCanStage())return null;
  const result=await supabase.rpc("get_provider_v2_status",{p_project_link_id:link,p_provider:provider});
  if(result.error||!result.data||typeof result.data!=="object"){if(strict)throw Error("V2 status unavailable");return null;}
  const r=result.data as {status?:string;generation_id?:string;expired?:boolean};
@@ -16,7 +16,13 @@ export async function providerStageV2(supabase:SupabaseClient,link:string,provid
  return {status:r.status,generationId:r.generation_id,expired:r.expired===true};
 }
 export async function preflightProviderV2(supabase:SupabaseClient,link:string,provider:"figma"|"notion"){
- if(providerV2Mode()!=="staged")throw Error("Provider staging unavailable");
+ if(!providerCanStage())throw Error("Provider staging unavailable");
+ if(providerNativeEnabled()){
+  const kind=await supabase.rpc("get_provider_v2_link_kind",{p_project_link_id:link,p_provider:provider});
+  if(kind.error)throw Error("Provider ownership unavailable");
+  if(kind.data?.kind==="new")return;
+  if(kind.data?.kind!=="existing")throw Error("Provider identity group or historical recovery required");
+ }
  const result=await supabase.rpc("get_provider_v2_continuity",{p_project_link_id:link,p_provider:provider});
  if(result.error||!result.data||typeof result.data!=="object")throw Error("Historical provider continuity unavailable");
  const stage=await providerStageV2(supabase,link,provider,true);
@@ -93,4 +99,33 @@ export async function readNotionV2(input:{supabase:SupabaseClient;projectId:stri
  }
  if(compact(preview.resourceId)!==compact(g.resource_id)||preview.objectType!==resourceType)throw Error("Provider resource changed");
  return{canonicalUrl:url,workspaceLabel:null,observedAt:new Date().toISOString(),...preview};
+}
+
+export async function stageProviderConnectionV2(supabase:SupabaseClient,link:string,candidate:VerifiedProviderCandidate,label:string){
+ if(providerNativeEnabled()){
+  const kind=await supabase.rpc("get_provider_v2_link_kind",{p_project_link_id:link,p_provider:candidate.provider});
+  if(kind.error)throw Error("Provider ownership unavailable");
+  if(kind.data?.kind==="new"){
+   const created=await supabase.rpc("create_provider_v2_native_binding",{p_link:link,p_provider:candidate.provider,p_pointer_url:candidate.pointerUrl,p_subject:candidate.providerSubject,p_account:candidate.workspaceId,p_authorizer:candidate.authorizerUserId,p_resource_id:candidate.resourceId,p_resource_type:candidate.resourceType,p_resource_label:label});
+   if(created.error||created.data?.ok!==true)throw Error("New provider binding rejected");
+  }else if(kind.data?.kind!=="existing")throw Error("Provider identity group or historical recovery required");
+ }
+ return stageVerifiedProviderV2(supabase,link,candidate);
+}
+export async function disconnectProviderV2(supabase:SupabaseClient,link:string,provider:"figma"|"notion"){
+ if(!providerNativeEnabled())throw Error("V2 disconnect unavailable");
+ const status=await providerStageV2(supabase,link,provider,true);
+ if(!status)throw Error("No V2 generation");
+ const result=await supabase.rpc("retire_provider_oauth_v2",{p_project_link_id:link,p_provider:provider,p_generation_id:status.generationId});
+ if(result.error||result.data?.ok!==true)throw Error("V2 retirement rejected");
+}
+
+export async function claimProviderConnectionV2(supabase:SupabaseClient,link:string,provider:"figma"|"notion"){
+ if(!providerNativeEnabled())return null;
+ const result=await supabase.rpc("claim_provider_v2_connect",{p_link:link,p_provider:provider});
+ if(result.error||result.data?.ok!==true||typeof result.data.lease_id!=="string"||!uuid.test(result.data.lease_id))throw Error("Provider connection already in progress");
+ return result.data.lease_id as string;
+}
+export async function releaseProviderConnectionV2(supabase:SupabaseClient,link:string,provider:"figma"|"notion",lease:string|null){
+ if(lease)try{await supabase.rpc("release_provider_v2_connect",{p_link:link,p_provider:provider,p_lease:lease});}catch{/* lease expires automatically */}
 }

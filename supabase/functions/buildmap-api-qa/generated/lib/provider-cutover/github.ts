@@ -1,7 +1,7 @@
 import {Buffer} from 'node:buffer';
 import {createHmac,timingSafeEqual} from "node:crypto";
 import type {SupabaseClient} from "@supabase/supabase-js";
-import {providerV2Mode} from "./v2.ts";
+import {providerV2Mode,providerCanStage,providerNativeEnabled} from "./v2.ts";
 import {getGitHubAppConfig,verifyGitHubBindingProof,type GitHubBindingIdentity} from "../github/app.ts";
 
 type Context={binding_id:string;link_id:string;project_id:string;owner:string;installation_id:string;owner_id:string;repository_id:string;full_name:string;url:string;fingerprint:string;app_id:string|null;proof:string|null};
@@ -18,13 +18,28 @@ function hmac(c:Context,appId:string){
  return createHmac("sha256",secret).update(JSON.stringify(["buildmap-github-v2",appId,c.binding_id,c.link_id,c.project_id,c.owner,c.installation_id,c.owner_id,c.repository_id,c.full_name.toLowerCase(),c.url,c.fingerprint])).digest("base64url");
 }
 export async function existingGitHubInstallationV2(supabase:SupabaseClient,linkId:string){
- if(providerV2Mode()!=="staged")throw Error("GitHub staging unavailable");
+ if(!providerCanStage())throw Error("GitHub staging unavailable");
+ if(providerNativeEnabled()){
+  const kind=await supabase.rpc("get_provider_v2_link_kind",{p_project_link_id:linkId,p_provider:"github"});
+  if(kind.error)throw Error("GitHub owner link unavailable");
+  if(kind.data?.kind==="new")return null;
+  if(kind.data?.kind!=="existing")throw Error("Historical authorization unavailable");
+ }
  const c=await context(supabase,linkId);
  if(c.proof)throw Error("GitHub V2 already verified");
  return c.installation_id;
 }
-export async function saveVerifiedGitHubV2(supabase:SupabaseClient,linkId:string,verified:{installationId:string;repositoryId:string;ownerId:string|null;fullName:string}){
- if(providerV2Mode()!=="staged")throw Error("GitHub staging unavailable");
+export async function saveVerifiedGitHubV2(supabase:SupabaseClient,linkId:string,verified:{installationId:string;repositoryId:string;ownerId:string|null;fullName:string},pointerUrl?:string){
+ if(!providerCanStage())throw Error("GitHub staging unavailable");
+ if(providerNativeEnabled()){
+  const kind=await supabase.rpc("get_provider_v2_link_kind",{p_project_link_id:linkId,p_provider:"github"});
+  if(kind.error)throw Error("GitHub owner link unavailable");
+  if(kind.data?.kind==="new"){
+   if(!pointerUrl||!verified.ownerId)throw Error("GitHub identity unavailable");
+   const created=await supabase.rpc("create_provider_v2_native_binding",{p_link:linkId,p_provider:"github",p_pointer_url:pointerUrl,p_subject:verified.installationId,p_account:verified.ownerId,p_authorizer:null,p_resource_id:verified.repositoryId,p_resource_type:"repository",p_resource_label:verified.fullName});
+   if(created.error||created.data?.ok!==true)throw Error("GitHub native binding rejected");
+  }else if(kind.data?.kind!=="existing")throw Error("Historical authorization unavailable");
+ }
  const c=await context(supabase,linkId);
  if(c.installation_id!==verified.installationId||c.repository_id!==verified.repositoryId||c.owner_id!==verified.ownerId||c.full_name.toLowerCase()!==verified.fullName.toLowerCase())throw Error("GitHub historical identity mismatch");
  const appId=getGitHubAppConfig().appId, proof=hmac(c,appId);
@@ -39,4 +54,10 @@ export async function verifyGitHubBindingForMode(supabase:SupabaseClient,input:G
   if(c.installation_id!==input.installationId||c.repository_id!==input.repositoryId||c.full_name.toLowerCase()!==input.fullName.toLowerCase()||c.app_id!==appId||!c.proof||!/^[A-Za-z0-9_-]{43}$/.test(c.proof))return false;
   return timingSafeEqual(Buffer.from(c.proof),Buffer.from(hmac(c,appId)));
  }catch{return false;}
+}
+
+export async function disconnectGitHubV2(supabase:SupabaseClient,linkId:string){
+ if(!providerNativeEnabled())throw Error("GitHub disconnect unavailable");
+ const result=await supabase.rpc("disconnect_github_binding_v2",{p_project_link_id:linkId});
+ if(result.error||result.data?.ok!==true)throw Error("GitHub disconnect rejected");
 }

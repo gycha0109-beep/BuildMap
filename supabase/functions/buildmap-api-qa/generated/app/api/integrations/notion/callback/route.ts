@@ -1,5 +1,5 @@
-import {preflightProviderV2} from "../../../../../lib/provider-cutover/integrations.ts";
-import { providerV2Mode, stageVerifiedProviderV2 } from "../../../../../lib/provider-cutover/v2.ts";
+import {preflightProviderV2,stageProviderConnectionV2,claimProviderConnectionV2,releaseProviderConnectionV2} from "../../../../../lib/provider-cutover/integrations.ts";
+import { providerV2Mode, providerCanStage } from "../../../../../lib/provider-cutover/v2.ts";
 import { NextRequest, NextResponse } from "../../../../../../runtime/next-server.ts";
 import { ensureBuilderContext } from "../../../../../lib/buildmap/account.ts";
 import {
@@ -36,7 +36,7 @@ async function bestEffortRevoke(accessToken: string | null) {
 
 export async function GET(request: NextRequest) {
   const migrationMode=providerV2Mode();
-  if (migrationMode === "active") return appRedirect(request,"/dashboard?error=notion-oauth-config-invalid");
+  if (migrationMode === "active" && !providerCanStage()) return appRedirect(request,"/dashboard?error=notion-oauth-config-invalid");
   if (!isNotionOAuthConfigured()) {
     return appRedirect(request, "/dashboard?error=notion-oauth-not-configured");
   }
@@ -116,8 +116,11 @@ export async function GET(request: NextRequest) {
 
   let issuedAccessToken: string | null = null;
   let diagnosticPhase="preflight";
+  let connectLease:string|null=null;
   try {
-    if(migrationMode==="staged")await preflightProviderV2(supabase,state.linkId,"notion");
+    if(migrationMode!=="legacy")await preflightProviderV2(supabase,state.linkId,"notion");
+    connectLease=await claimProviderConnectionV2(supabase,state.linkId,"notion");
+    if(connectLease)await preflightProviderV2(supabase,state.linkId,"notion");
     diagnosticPhase="exchange";
     const tokenSet = await exchangeNotionAuthorizationCode(code);
     issuedAccessToken = tokenSet.accessToken;
@@ -129,13 +132,13 @@ export async function GET(request: NextRequest) {
       return appRedirect(request, `${integrationPath}?error=notion-resource-not-authorized`);
     }
 
-    if (migrationMode === "staged") {
+    if (migrationMode !== "legacy") {
       diagnosticPhase="stage";
-      const staged=await stageVerifiedProviderV2(supabase,state.linkId,{
+      const staged=await stageProviderConnectionV2(supabase,state.linkId,{
         provider:"notion",providerSubject:tokenSet.botId,workspaceId:tokenSet.workspaceId,authorizerUserId:tokenSet.authorizerUserId,
         resourceId:verified.id,resourceType:verified.type,pointerUrl:link.data.url,
         accessToken:tokenSet.accessToken,refreshToken:tokenSet.refreshToken,accessTokenExpiresAt:null,
-      });
+      },verified.title);
       return appRedirect(request,`${integrationPath}?updated=notion-v2-staged&linkId=${encodeURIComponent(state.linkId)}&generationId=${encodeURIComponent(staged.generationId)}`);
     }
     const bindingProof = createNotionBindingProof({
@@ -204,7 +207,9 @@ export async function GET(request: NextRequest) {
           : "notion-provider-unavailable";
       return appRedirect(request, `${integrationPath}?error=${codeName}`);
     }
-    if(migrationMode==="staged"){const safeReasons:Record<string,string>={"provider resource continuity mismatch":"resource-continuity","provider identity continuity mismatch":"identity-continuity","provider v2 operation rejected":"db-operation","missing or invalid v2 provider server key":"key-format","invalid v2 provider server key":"key-format","invalid provider v2 response":"db-response","provider staging failed":"stage-response","invalid provider token length":"token-format","server only":"server-runtime"};const reason=error instanceof Error?safeReasons[error.message]??"other":"other";console.warn("provider-cutover-diagnostic",{provider:"notion",phase:diagnosticPhase,reason,serverWindow:typeof window!=="undefined",denoRuntime:Boolean((globalThis as {Deno?:{version?:unknown}}).Deno?.version)});return appRedirect(request,`${integrationPath}?error=notion-v2-${diagnosticPhase}-${reason}`);}
+    if(migrationMode!=="legacy"){const safeReasons:Record<string,string>={"provider resource continuity mismatch":"resource-continuity","provider identity continuity mismatch":"identity-continuity","provider v2 operation rejected":"db-operation","missing or invalid v2 provider server key":"key-format","invalid v2 provider server key":"key-format","invalid provider v2 response":"db-response","provider staging failed":"stage-response","invalid provider token length":"token-format","server only":"server-runtime"};const reason=error instanceof Error?safeReasons[error.message]??"other":"other";console.warn("provider-cutover-diagnostic",{provider:"notion",phase:diagnosticPhase,reason,serverWindow:typeof window!=="undefined",denoRuntime:Boolean((globalThis as {Deno?:{version?:unknown}}).Deno?.version)});return appRedirect(request,`${integrationPath}?error=notion-v2-${diagnosticPhase}-${reason}`);}
     return appRedirect(request, `${integrationPath}?error=notion-oauth-config-invalid`);
+  } finally {
+    await releaseProviderConnectionV2(supabase,state.linkId,"notion",connectLease);
   }
 }

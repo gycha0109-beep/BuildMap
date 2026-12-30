@@ -3,7 +3,7 @@ import {Buffer} from "node:buffer";
 import {createHash} from "node:crypto";
 import {makeApiHandler} from "./handler.ts";
 import {createFigmaAuthorization} from "./generated/lib/figma/oauth.ts";
-import {activateExistingProviderV2} from "./generated/lib/provider-cutover/integrations.ts";
+import {activateExistingProviderV2,disconnectProviderV2} from "./generated/lib/provider-cutover/integrations.ts";
 import type {Client} from "./runtime/context.ts";
 
 Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confirm, concurrency",async()=>{
@@ -16,6 +16,7 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
  const providerCalls:Array<string>=[];
  let saved:Record<string,unknown>|undefined;
  let v2row:Record<string,unknown>|undefined;
+ let native=false,nativeExists=false;
  const continuity={binding_id:"00000000-0000-4000-8000-000000000051",project_link_id:link,builder_profile_id:"00000000-0000-4000-8000-000000000021",provider:"figma",legacy_subject:"fixture-figma-user",legacy_account:"fixture-figma-user",resource_id:fileKey,resource_type:"file",url:pointer,fingerprint:"a".repeat(64),workspace_id:null,authorizer_user_id:null};
  let otpCalls=0;let pkceCalls=0;
  let badProof=false;
@@ -68,7 +69,15 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
     },
     rpc:(name:string,args:Record<string,unknown>)=>{
      assert.equal(isOwner,true);
-     if(name==="get_provider_v2_status")return Promise.resolve({data:v2row?{status:v2row.status,generation_id:v2row.generation_id,expired:false}:{status:"none"},error:null});
+     if(name==="claim_provider_v2_connect")return Promise.resolve({data:{ok:true,lease_id:"00000000-0000-4000-8000-000000000091"},error:null});
+    if(name==="release_provider_v2_connect")return Promise.resolve({data:{ok:true},error:null});
+    if(name==="get_provider_v2_link_kind")return Promise.resolve({data:{kind:nativeExists?"existing":"new"},error:null});
+    if(name==="create_provider_v2_native_binding"){
+      assert.equal(native,true);assert.equal(args.p_pointer_url,pointer);assert.equal(args.p_subject,"fixture-figma-user");
+      nativeExists=true;return Promise.resolve({data:{ok:true,binding_id:continuity.binding_id},error:null});
+    }
+    if(name==="retire_provider_oauth_v2"&&v2row){v2row.status="disconnected";v2row.access_token_ciphertext=null;v2row.refresh_token_ciphertext=null;return Promise.resolve({data:{ok:true},error:null});}
+    if(name==="get_provider_v2_status")return Promise.resolve({data:v2row&&v2row.status!=="disconnected"?{status:v2row.status,generation_id:v2row.generation_id,expired:false}:{status:"none"},error:null});
     if(name==="get_provider_v2_continuity")return Promise.resolve({data:continuity,error:null});
     if(name==="stage_provider_oauth_v2"){
       assert.equal(args.p_provider_subject,continuity.legacy_subject);assert.equal(args.p_expected_fingerprint,continuity.fingerprint);
@@ -143,6 +152,20 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
   const active=await run(request(read));assert.equal(active.status,200);
   const activeBody=await active.json();assert.equal(activeBody.title,"Fixture file");assert.match(activeBody.captureToken,/\.v2\./);
   assert.equal(JSON.stringify(saved),old);
+  // Separate synthetic first-time scenario: native active mode, no previous generation.
+  native=true;nativeExists=false;v2row=undefined;
+  previous.set("BUILDMAP_PROVIDER_V2_NATIVE_ENABLED",Deno.env.get("BUILDMAP_PROVIDER_V2_NATIVE_ENABLED"));
+  Deno.env.set("BUILDMAP_PROVIDER_V2_NATIVE_ENABLED","1");
+  const authorizeNative=createFigmaAuthorization({projectId:project,linkId:link,userId:user});
+  const nativeUrl=new URL(authorizeNative.url);challenge=nativeUrl.searchParams.get("code_challenge")!;
+  const nativeCb="/api/integrations/figma/callback?code=fixture-code&state="+encodeURIComponent(nativeUrl.searchParams.get("state")!);
+  const nativeStage=await run(request(nativeCb,"sb-fixture-auth-token=owner; buildmap_figma_oauth_session="+authorizeNative.sessionCookie));
+  assert.match(nativeStage.headers.get("Location")??"",/figma-v2-staged/);assert.equal(nativeExists,true);
+  const nativeGeneration=new URL(nativeStage.headers.get("Location")!).searchParams.get("generationId")!;
+  await activateExistingProviderV2(mockClient(request(read)),link,"figma",nativeGeneration);
+  assert.equal((await run(request(read))).status,200);
+  await disconnectProviderV2(mockClient(request(read)),link,"figma");
+  assert.equal((await run(request(read))).status,409);assert.equal(JSON.stringify(saved),old);
  }finally{
   globalThis.fetch=oldFetch;
   for(const [k,v] of previous){if(v===undefined)Deno.env.delete(k);else Deno.env.set(k,v);}

@@ -1,4 +1,4 @@
-import {providerV2Mode} from "../../../../../lib/provider-cutover/v2.ts";
+import {providerV2Mode,providerNativeEnabled} from "../../../../../lib/provider-cutover/v2.ts";
 import { NextRequest, NextResponse } from "../../../../../../runtime/next-server.ts";
 import { ensureBuilderContext } from "../../../../../lib/buildmap/account.ts";
 import {
@@ -15,7 +15,7 @@ function appRedirect(request: NextRequest, path: string) {
 }
 
 export async function GET(request: NextRequest) {
-  if(providerV2Mode()!=="legacy")return appRedirect(request,"/dashboard?error=github-install-invalid");
+  if(providerV2Mode()!=="legacy"&&!providerNativeEnabled())return appRedirect(request,"/dashboard?error=github-install-invalid");
   if (!isGitHubAppConfigured()) {
     return appRedirect(request, "/dashboard?error=github-app-not-configured");
   }
@@ -76,6 +76,10 @@ export async function GET(request: NextRequest) {
     userId: currentUser.data.user.id,
     installationId,
   });
+  if(providerNativeEnabled()){
+    const k=await supabase.rpc("get_provider_v2_link_kind",{p_project_link_id:installState.linkId,p_provider:"github"});
+    if(k.error||k.data?.kind!=="new")return appRedirect(request,"/dashboard?error=github-install-invalid");
+  }
   const response = NextResponse.redirect(oauth.authorizeUrl);
   response.cookies.set(githubOAuthCookieName(), oauth.sealedCookie, {
     httpOnly: true,

@@ -1,6 +1,6 @@
 "use server";
-import {providerV2Mode} from "@/lib/provider-cutover/v2";
-import {existingGitHubInstallationV2} from "@/lib/provider-cutover/github";
+import {providerV2Mode,providerNativeEnabled} from "@/lib/provider-cutover/v2";
+import {existingGitHubInstallationV2,disconnectGitHubV2} from "@/lib/provider-cutover/github";
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -79,8 +79,9 @@ export async function beginGitHubReadConnectionAction(projectId: string, formDat
   }
 
   if(providerV2Mode()!=="legacy"){
-    let installationId:string;
+    let installationId:string|null;
     try{installationId=await existingGitHubInstallationV2(supabase,linkId);}catch{redirect(integrationsPath(projectId,{error:"github-binding-save"}));}
+    if(!installationId){const state=createGitHubInstallState({projectId,linkId,userId:user.id});redirect(createGitHubInstallUrl(state));}
     const oauth=createGitHubOAuthSession({projectId,linkId,userId:user.id,installationId});
     const cookieStore=await cookies();
     cookieStore.set(githubOAuthCookieName(),oauth.sealedCookie,{httpOnly:true,secure:true,sameSite:"lax",path:"/api/integrations/github",maxAge:oauth.maxAge});
@@ -161,7 +162,13 @@ export async function disconnectGitHubReadConnectionAction(
     redirect(integrationsPath(projectId, { error: "github-read-link-invalid" }));
   }
 
-  if(providerV2Mode()!=="legacy")redirect(integrationsPath(projectId,{error:"github-read-disconnect"}));
+  if(providerV2Mode()!=="legacy"){
+    if(!providerNativeEnabled())redirect(integrationsPath(projectId,{error:"github-read-disconnect"}));
+    const {supabase}=await ownedGitHubLink(projectId,linkId);
+    try{await disconnectGitHubV2(supabase,linkId);}catch{redirect(integrationsPath(projectId,{error:"github-read-disconnect"}));}
+    revalidatePath(`/projects/${projectId}/integrations`);
+    redirect(integrationsPath(projectId,{updated:"github-read-disconnected"}));
+  }
   const { supabase } = await ownedGitHubLink(projectId, linkId);
   const archived = await supabase
     .from("integration_bindings")

@@ -1,6 +1,6 @@
 "use server";
-import { providerV2Mode } from "@/lib/provider-cutover/v2";
-import { activateExistingProviderV2, preflightProviderV2 } from "@/lib/provider-cutover/integrations";
+import { providerV2Mode,providerCanStage,providerNativeEnabled } from "@/lib/provider-cutover/v2";
+import { activateExistingProviderV2, preflightProviderV2,disconnectProviderV2 } from "@/lib/provider-cutover/integrations";
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -68,7 +68,7 @@ export async function beginFigmaReadConnectionAction(projectId: string, formData
   const { supabase, user } = await ownedFigmaLink(projectId, linkId);
   const mode=providerV2Mode();
   if(mode!=="legacy"){
-    if(mode!=="staged") redirect(integrationsPath(projectId,{error:"figma-oauth-config-invalid"}));
+    if(!providerCanStage()) redirect(integrationsPath(projectId,{error:"figma-oauth-config-invalid"}));
     const generationId=String(formData.get("generationId")??"").trim();
     if(generationId){
       try{await activateExistingProviderV2(supabase,linkId,"figma",generationId);}catch{redirect(integrationsPath(projectId,{error:"figma-binding-save"}));}
@@ -95,7 +95,13 @@ export async function disconnectFigmaReadConnectionAction(projectId: string, for
     redirect(integrationsPath(projectId, { error: "figma-read-link-invalid" }));
   }
 
-  if(providerV2Mode()!=="legacy") redirect(integrationsPath(projectId,{error:"figma-read-disconnect"}));
+  if(providerV2Mode()!=="legacy"){
+    if(!providerNativeEnabled())redirect(integrationsPath(projectId,{error:"figma-read-disconnect"}));
+    const {supabase}=await ownedFigmaLink(projectId,linkId);
+    try{await disconnectProviderV2(supabase,linkId,"figma");}catch{redirect(integrationsPath(projectId,{error:"figma-read-disconnect"}));}
+    revalidatePath(`/projects/${projectId}/integrations`);
+    redirect(integrationsPath(projectId,{updated:"figma-read-disconnected"}));
+  }
   const { supabase } = await ownedFigmaLink(projectId, linkId);
   const localDisconnect = await disconnectStoredFigmaAuthorization(supabase, linkId);
   if (!localDisconnect.disconnected) {
