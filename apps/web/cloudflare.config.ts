@@ -1,6 +1,8 @@
 import { bindings, defineConfig, defineWorker } from "cf/config";
 
 const localAuthCheck = process.env.BUILDMAP_LOCAL_AUTH_CHECK === "1";
+const connectedReadOnly = process.env.BUILDMAP_CONNECTED_READONLY === "1";
+if (localAuthCheck && connectedReadOnly) throw new Error("Choose only one verification mode");
 const localAuthEnvironment = () => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publicKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -15,8 +17,8 @@ const localAuthEnvironment = () => {
 
 export default defineConfig({
   worker: defineWorker({
-    name: localAuthCheck ? "buildmap-local-auth-check" : "buildmap-preview",
-    entrypoint: localAuthCheck ? "./cloudflare-local-auth-check.ts" : "./cloudflare-preview.ts",
+    name: connectedReadOnly ? "buildmap-connected-preview" : localAuthCheck ? "buildmap-local-auth-check" : "buildmap-preview",
+    entrypoint: connectedReadOnly ? "./cloudflare-connected-preview.ts" : localAuthCheck ? "./cloudflare-local-auth-check.ts" : "./cloudflare-preview.ts",
     compatibilityDate: "2026-12-29",
     assets: {
       htmlHandling: "auto-trailing-slash",
@@ -25,7 +27,8 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
-      ...(localAuthCheck ? localAuthEnvironment() : {}),
+      ...(localAuthCheck || connectedReadOnly ? localAuthEnvironment() : {}),
     },
   }),
 });
+
