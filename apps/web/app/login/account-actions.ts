@@ -33,7 +33,7 @@ export async function submitAccountServiceRequestAction(formData:FormData){
 export async function verifyAuthEmailOtpAction(formData:FormData){
  const email=String(formData.get("email")??"").trim(),token=String(formData.get("token")??"").trim(),purpose=String(formData.get("purpose")??"");
  const message=purpose==="recovery"?"recovery-requested":"check-email";
- if(!email||email.length>254||!/^\d{6}$/.test(token)||!["signup","recovery"].includes(purpose))redirect("/login?error=otp-invalid&message="+message);
+ if(!email||email.length>254||!/^\d{8}$/.test(token)||!["signup","recovery"].includes(purpose))redirect("/login?error=otp-invalid&message="+message);
  const sb=await createClient(),result=await sb.auth.verifyOtp({email,token,type:purpose==="recovery"?"recovery":"signup"});
  if(result.error||!result.data.user||!result.data.session)redirect("/login?error=otp-invalid&message="+message);
  if(purpose==="recovery")redirect(login("password-recovery"));

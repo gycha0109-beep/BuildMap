@@ -36,7 +36,7 @@ Deno.test("email OTP signup/recovery, resend limits and wrong codes use only aut
   const target=new URL(input instanceof Request?input.url:String(input));assert.equal(target.origin,url);
   const raw=init?.body??(input instanceof Request?await input.text():"{}");const body=JSON.parse(String(raw||"{}"));calls.push({path:target.pathname,body});
   if(target.pathname==="/auth/v1/verify"){
-   if(body.token!=="123456")return Response.json({code:"otp_expired",msg:"expired"},{status:403});
+   if(body.token!=="12345678")return Response.json({code:"otp_expired",msg:"expired"},{status:403});
    return Response.json({access_token:token,refresh_token:"fixture-refresh",expires_in:3600,token_type:"bearer",user});
   }
   if(target.pathname==="/rest/v1/user_profiles")return Response.json({id:"33330000-0000-4000-8000-000000000021",auth_user_id:user.id,display_name:"Fixture"});
@@ -51,8 +51,8 @@ Deno.test("email OTP signup/recovery, resend limits and wrong codes use only aut
   assert.match((await run("signUpAction",{email,password:"fixture-password"})).redirect,/notice-required/);assert.equal(calls.length,0);
   assert.match((await run("verifyAuthEmailOtpAction",{email,token:"12",purpose:"signup"})).redirect,/otp-invalid/);assert.equal(calls.length,0);
   assert.match((await run("verifyAuthEmailOtpAction",{email,token:"000000",purpose:"signup"})).redirect,/otp-invalid.*check-email/);
-  assert.equal((await run("verifyAuthEmailOtpAction",{email,token:"123456",purpose:"signup"})).redirect,"/dashboard");
-  assert.match((await run("verifyAuthEmailOtpAction",{email,token:"123456",purpose:"recovery"})).redirect,/password-recovery/);
+  assert.equal((await run("verifyAuthEmailOtpAction",{email,token:"12345678",purpose:"signup"})).redirect,"/dashboard");
+  assert.match((await run("verifyAuthEmailOtpAction",{email,token:"12345678",purpose:"recovery"})).redirect,/password-recovery/);
   assert.match((await run("resendSignupOtpAction",{email})).redirect,/email-rate-limit.*check-email/);
   assert.match((await run("requestPasswordRecoveryAction",{email})).redirect,/recovery-requested/);
   assert.equal(calls.filter(x=>x.path==="/auth/v1/verify").length,3);assert.ok(calls.some(x=>x.path==="/auth/v1/verify"&&x.body.type==="recovery"));
