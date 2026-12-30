@@ -1,0 +1,11 @@
+.fast-heading-tight { margin-bottom:5px; }
+.fast-details-gap { gap:15px; }
+.fast-row-start { justify-content:flex-start; }
+.fast-no-bottom { margin-bottom:0; }
+.fast-latest-value { display:block;margin:7px 0 5px;color:var(--text-strong);font-size:15px; }
+.fast-point-gap { margin:5px 0 6px; }
+.fast-context-date { margin-top:14px; }
+.fast-side-gap { gap:18px; }
+.fast-publications-gap { margin-top:16px; }
+.fast-card-meta { margin-bottom:7px; }
+.fast-timeline-gap { gap:24px; }
