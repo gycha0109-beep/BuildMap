@@ -124,3 +124,33 @@ export async function readMigrationDataEmbedded(sb:Client,path:string):Promise<R
 }
 
 
+
+/** Single relationship query anchored on the live auth user. RLS and both FK
+ * joins enforce ownership; no service role or database changes. */
+export async function readMigrationDataJoined(sb:Client,path:string):Promise<Result|null>{
+  const match=path.match(/^\/(dashboard|projects|project\/([0-9a-f-]{36})|decisions\/([0-9a-f-]{36}))$/i);
+  if(!match)return fail(404);
+  const projectId=match[2]||match[3]; if(projectId&&!uuid.test(projectId))return fail(404);
+  const auth=await sb.auth.getUser();if(auth.error||!auth.data.user)return fail(401);
+  const dashboard=path==="/dashboard",overview=Boolean(match[2]),decisions=Boolean(match[3]);
+  const details=dashboard?`${summaryEmbeds},recent:change_cards!${cardFK}(id,project_id,title,approved_at)`:overview?`${summaryEmbeds},major:change_cards!${cardFK}(count),problem:problem_definitions!${problemFK}(id,current_text,updated_at),timeline:change_cards!${cardFK}(${decisionFields})`:decisions?`decisions:change_cards!${cardFK}(${decisionFields})`:"";
+  const selection=`${projectFields}${projectId?",public_slug":""}${details?","+details:""}`;
+  const nested="builder.projects";
+  let q=sb.from("user_profiles").select(`display_name,builder:builder_profiles!${builderFK}(id,public_display_name,projects:projects!projects_owner_builder_profile_id_fkey(${selection}))`).eq("auth_user_id",auth.data.user.id).is(`${nested}.archived_at`,null).order("updated_at",{referencedTable:nested,ascending:false});
+  if(projectId)q=q.eq(`${nested}.id`,projectId);
+  if(dashboard||overview)q=q.in(`${nested}.review_drafts.status`,reviewDraftStates).is(`${nested}.review_drafts.archived_at`,null).in(`${nested}.review_cards.work_status`,reviewCardStates).is(`${nested}.review_cards.archived_at`,null).eq(`${nested}.approved_cards.work_status`,"approved").is(`${nested}.approved_cards.archived_at`,null);
+  if(dashboard)q=q.eq(`${nested}.recent.work_status`,"approved").is(`${nested}.recent.archived_at`,null).order("approved_at",{referencedTable:`${nested}.recent`,ascending:false}).limit(5,{referencedTable:`${nested}.recent`});
+  if(overview)q=q.eq(`${nested}.major.work_status`,"approved").eq(`${nested}.major.importance`,"major_turning_point").is(`${nested}.major.archived_at`,null).is(`${nested}.problem.archived_at`,null).order("updated_at",{referencedTable:`${nested}.problem`,ascending:false}).limit(1,{referencedTable:`${nested}.problem`}).eq(`${nested}.timeline.work_status`,"approved").is(`${nested}.timeline.archived_at`,null).order("approved_at",{referencedTable:`${nested}.timeline`,ascending:false}).limit(8,{referencedTable:`${nested}.timeline`});
+  if(decisions)q=q.eq(`${nested}.decisions.work_status`,"approved").is(`${nested}.decisions.archived_at`,null).order("approved_at",{referencedTable:`${nested}.decisions`,ascending:true});
+  const response=await q.maybeSingle();if(response.error)return null;
+  const profile=row(response.data);if(!profile)return fail(403);
+  const builder=one(profile.builder);if(!builder||typeof builder.id!=="string")return fail(403);
+  const list=rows(builder.projects);if(!list)return null;
+  const builderName=String(builder.public_display_name||profile.display_name||"Builder");
+  if(!projectId){const projects=list.map(r=>pickProject(r));if(!dashboard)return ok({builderName,projects});let reviewCount=0,approvedCount=0;const recentDecisions:Row[]=[];for(const p of list){const counts=summaryCounts(p),recent=rows(p.recent);if(!counts||!recent)return null;reviewCount+=counts.reviewCount;approvedCount+=counts.approvedCount;recentDecisions.push(...recent);}
+    recentDecisions.sort((a,b)=>{const x=String(a.approved_at??""),y=String(b.approved_at??"");return x>y?-1:x<y?1:0;});return ok({builderName,projects,reviewCount,approvedCount,recentDecisions:recentDecisions.slice(0,5)});}
+  if(!list.length)return fail(404);if(list.length!==1||list[0].id!==projectId)return null;const p=list[0],project=pickProject(p,true);
+  if(decisions){const cards=rows(p.decisions);return cards?ok({builderName,project,decisions:cards}):null;}
+  const summary=summaryCounts(p),major=countEmbed(p.major),problem=rows(p.problem),timeline=rows(p.timeline);if(!summary||major===null||!problem||!timeline)return null;
+  return ok({builderName,project,problem:problem[0]??null,...summary,majorTurningPoints:major,latestDecision:timeline[0]??null,timelineCards:[...timeline].reverse()});
+}
