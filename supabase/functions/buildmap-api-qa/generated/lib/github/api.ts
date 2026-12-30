@@ -325,3 +325,15 @@ export async function readGitHubObservation(input: {
   const observation = normalizeRelease(release);
   return observation?.sourceId === input.sourceId ? observation : null;
 }
+
+export async function verifyExistingInstallationRepository(input:{installationId:string;repositoryId:string;ownerId:string;owner:string;repository:string;fullName:string}){
+ const token=await createInstallationAccessToken(input);
+ try{
+  const repo=await githubFetchJson<{id:number;full_name:string;owner?:{id:number;login:string}}>(`https://api.github.com/repos/${repositoryPath(input.owner,input.repository)}`,{headers:{Authorization:`Bearer ${token}`}});
+  if(String(repo.id)!==input.repositoryId||String(repo.owner?.id)!==input.ownerId||repo.full_name.toLowerCase()!==input.fullName.toLowerCase()||repo.owner?.login.toLowerCase()!==input.owner.toLowerCase())throw new GitHubProviderError("Stored GitHub repository identity no longer matches.",409);
+  return {installationId:input.installationId,repositoryId:String(repo.id),ownerId:String(repo.owner.id),fullName:repo.full_name};
+ }finally{
+  // This ephemeral token was explicitly minted for this verification only.
+  try{await fetch("https://api.github.com/installation/token",{method:"DELETE",headers:{Authorization:`Bearer ${token}`,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2026-03-10"},signal:AbortSignal.timeout(GITHUB_REQUEST_TIMEOUT_MS)});}catch{/* bounded provider expiry */}
+ }
+}

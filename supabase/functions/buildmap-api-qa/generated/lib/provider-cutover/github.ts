@@ -1,3 +1,5 @@
+import {verifyExistingInstallationRepository} from "../github/api.ts";
+import {parseCanonicalGitHubRepositoryUrl} from "../github/repository.ts";
 import {Buffer} from 'node:buffer';
 import {createHmac,timingSafeEqual} from "node:crypto";
 import type {SupabaseClient} from "@supabase/supabase-js";
@@ -60,4 +62,22 @@ export async function disconnectGitHubV2(supabase:SupabaseClient,linkId:string){
  if(!providerNativeEnabled())throw Error("GitHub disconnect unavailable");
  const result=await supabase.rpc("disconnect_github_binding_v2",{p_project_link_id:linkId});
  if(result.error||result.data?.ok!==true)throw Error("GitHub disconnect rejected");
+}
+
+export async function tryReuseGitHubRepositoryV2(supabase:SupabaseClient,linkId:string,pointerUrl:string){
+ if(!providerNativeEnabled())return false;
+ const repository=parseCanonicalGitHubRepositoryUrl(pointerUrl);
+ if(!repository)throw Error("GitHub pointer unavailable");
+ const result=await supabase.rpc("get_github_v2_reuse_candidate",{p_target_link:linkId});
+ if(result.error||!result.data)throw Error("GitHub reuse lookup unavailable");
+ if(result.data.kind==="none")return false;
+ if(result.data.kind!=="reuse"||result.data.target_url!==pointerUrl||typeof result.data.source_link_id!=="string")throw Error("GitHub reuse identity ambiguous");
+ const source=await context(supabase,result.data.source_link_id);
+ const appId=getGitHubAppConfig().appId;
+ if(source.app_id!==appId||source.fingerprint!==result.data.fingerprint||source.url.toLowerCase()!==pointerUrl.toLowerCase()||!source.proof||!/^[A-Za-z0-9_-]{43}$/.test(source.proof)||!timingSafeEqual(Buffer.from(source.proof),Buffer.from(hmac(source,appId))))throw Error("GitHub saved proof invalid");
+ const verified=await verifyExistingInstallationRepository({installationId:source.installation_id,repositoryId:source.repository_id,ownerId:source.owner_id,owner:repository.owner,repository:repository.repository,fullName:repository.fullName});
+ const created=await supabase.rpc("create_github_v2_reused_binding",{p_target_link:linkId,p_source_link:source.link_id,p_expected_fingerprint:source.fingerprint,p_expected_app_id:appId});
+ if(created.error||created.data?.ok!==true)throw Error("GitHub reuse binding rejected");
+ await saveVerifiedGitHubV2(supabase,linkId,verified,pointerUrl);
+ return true;
 }

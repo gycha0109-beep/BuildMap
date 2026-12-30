@@ -5,6 +5,7 @@ import {makeApiHandler} from "./handler.ts";
 import {createNotionAuthorization} from "./generated/lib/notion/oauth.ts";
 import {createGitHubOAuthSession} from "./generated/lib/github/app.ts";
 import {activateExistingProviderV2,tryConnectSharedProviderV2} from "./generated/lib/provider-cutover/integrations.ts";
+import {tryReuseGitHubRepositoryV2} from "./generated/lib/provider-cutover/github.ts";
 import type {Client} from "./runtime/context.ts";
 
 Deno.test("Notion and GitHub staged authorization preserves old binding and reads only verified V2",async()=>{
@@ -13,6 +14,7 @@ Deno.test("Notion and GitHub staged authorization preserves old binding and read
  const page="00000000-0000-4000-8000-000000000019",notionUrl="https://www.notion.so/"+page.replaceAll("-",""),githubUrl="https://github.com/example/fixture";
  const sharedLink="00000000-0000-4000-8000-000000000014",sharedPage="00000000-0000-4000-8000-000000000020",sharedUrl="https://www.notion.so/"+sharedPage.replaceAll("-","");
  let sharedProof:string|null=null,sharedWrongWorkspace=false;
+ const reuseLink="00000000-0000-4000-8000-000000000015";let reuseCreated=false,reuseProof:string|null=null,wrongReuseRepo=false;
  const {privateKey}=generateKeyPairSync("rsa",{modulusLength:2048,privateKeyEncoding:{type:"pkcs8",format:"pem"},publicKeyEncoding:{type:"spki",format:"pem"}});
  const config={BUILDMAP_PROVIDER_V2_MODE:"staged",NOTION_V2_APP_CONFIRMED:"1",NOTION_CLIENT_ID:"old-client",NOTION_CLIENT_ID_V2:"new-client",NOTION_CLIENT_SECRET_V2:"fixture-new-secret",NOTION_OAUTH_STATE_SECRET_V2:"fixture-notion-secret-not-live-more-than-32",NOTION_CREDENTIAL_ENCRYPTION_KEY_V2:Buffer.alloc(32,51).toString("base64"),NOTION_CREDENTIAL_PROOF_KEY_V2:Buffer.alloc(32,52).toString("base64"),NOTION_REDIRECT_URI_V2:env.origin+"/api/integrations/notion/callback",GITHUB_V2_SAME_APP_CONFIRMED:"1",GITHUB_APP_ID:"900",GITHUB_APP_CLIENT_ID:"fixture-same-app",GITHUB_APP_CLIENT_SECRET_V2:"fixture-additive-client-secret",GITHUB_APP_PRIVATE_KEY_V2:privateKey,GITHUB_APP_SLUG:"fixture-app",GITHUB_APP_STATE_SECRET_V2:"fixture-github-state-secret-not-live-more-than-32",GITHUB_APP_CALLBACK_URL_V2:env.origin+"/api/integrations/github/callback"};
  const previous=new Map(Object.keys(config).map(k=>[k,Deno.env.get(k)]));
@@ -43,6 +45,8 @@ Deno.test("Notion and GitHub staged authorization preserves old binding and read
    if(url.pathname==="/user/installations")return Response.json({installations:[{id:101,app_id:900}]});
    if(url.pathname==="/user/installations/101/repositories")return Response.json({repositories:[{id:wrongRepository?777:103,full_name:"example/fixture",owner:{id:102,login:"example"}}]});
    if(url.pathname==="/app/installations/101/access_tokens"){assert.deepEqual(JSON.parse(String(req?.body)).repository_ids,[103]);return Response.json({token:"fixture-gh-installation"});}
+   if(url.pathname==="/repos/example/fixture")return Response.json({id:wrongReuseRepo?999:103,full_name:"example/fixture",owner:{id:102,login:"example"}});
+   if(url.pathname==="/installation/token"&&req?.method==="DELETE")return new Response(null,{status:204});
    if(url.pathname==="/repos/example/fixture/pulls"||url.pathname==="/repos/example/fixture/releases")return Response.json([]);
    throw Error("unexpected GitHub call");
   };
@@ -70,8 +74,12 @@ Deno.test("Notion and GitHub staged authorization preserves old binding and read
     }
     if(name==="get_provider_oauth_v2")return Promise.resolve({data:notionRow?.status===args.p_mode?notionRow:{ok:false},error:null});
     if(name==="activate_provider_oauth_v2"&&notionRow){notionRow.status="active";notionRow.activation_proof=args.p_activation_proof;return Promise.resolve({data:{ok:true,generation_id:notionRow.generation_id,status:"active"},error:null});}
-    if(name==="get_github_binding_v2")return Promise.resolve({data:{...githubContext,app_id:githubAppId,proof:githubProof},error:null});
-    if(name==="save_github_binding_v2"){assert.equal(args.p_expected_fingerprint,githubContext.fingerprint);githubAppId=String(args.p_app_id);githubProof=String(args.p_proof);return Promise.resolve({data:{ok:true},error:null});}
+    if(name==="get_github_v2_reuse_candidate")return Promise.resolve({data:{kind:"reuse",target_url:githubUrl,source_link_id:githubLink,fingerprint:githubContext.fingerprint},error:null});
+    if(name==="create_github_v2_reused_binding"){assert.equal(args.p_source_link,githubLink);assert.equal(args.p_target_link,reuseLink);reuseCreated=true;return Promise.resolve({data:{ok:true},error:null});}
+    if(name==="get_provider_v2_link_kind")return Promise.resolve({data:{kind:reuseCreated?"existing":"new"},error:null});
+    if(name==="get_github_binding_v2")return Promise.resolve({data:args.p_project_link_id===reuseLink?{...githubContext,binding_id:"00000000-0000-4000-8000-000000000053",link_id:reuseLink,fingerprint:"c".repeat(64),app_id:reuseProof?"900":null,proof:reuseProof}:{...githubContext,app_id:githubAppId,proof:githubProof},error:null});
+
+    if(name==="save_github_binding_v2"){if(args.p_project_link_id===reuseLink){assert.equal(args.p_expected_fingerprint,"c".repeat(64));reuseProof=String(args.p_proof);return Promise.resolve({data:{ok:true},error:null});}assert.equal(args.p_expected_fingerprint,githubContext.fingerprint);githubAppId=String(args.p_app_id);githubProof=String(args.p_proof);return Promise.resolve({data:{ok:true},error:null});}
     throw Error("unexpected or legacy RPC "+name);
    }
   }) as unknown as Client;
@@ -102,6 +110,13 @@ Deno.test("Notion and GitHub staged authorization preserves old binding and read
   const sharedResult=await run(request(sharedRead));assert.equal(sharedResult.status,200);assert.equal((await sharedResult.json()).resourceId,sharedPage);
   assert.equal(calls.filter(x=>x.endsWith("/v1/oauth/token")).length,exchanges);
   sharedWrongWorkspace=true;assert.equal((await run(request(sharedRead))).status,409);sharedWrongWorkspace=false;
+  const priorProof=githubProof;
+  wrongReuseRepo=true;
+  await assert.rejects(tryReuseGitHubRepositoryV2(client(request(ghCb)),reuseLink,githubUrl));assert.equal(reuseCreated,false);
+  wrongReuseRepo=false;const externalLoginCount=calls.filter(x=>x.includes("/login/oauth/access_token")).length;
+  assert.equal(await tryReuseGitHubRepositoryV2(client(request(ghCb)),reuseLink,githubUrl),true);
+  assert.ok(reuseProof);assert.notEqual(reuseProof,priorProof);assert.equal(githubProof,priorProof);
+  assert.equal(calls.filter(x=>x.includes("/login/oauth/access_token")).length,externalLoginCount);
   assert.equal(calls.some(x=>x.includes("/revoke")),false);
  }finally{globalThis.fetch=oldFetch;for(const[k,v] of previous){if(v===undefined)Deno.env.delete(k);else Deno.env.set(k,v);}}
 });

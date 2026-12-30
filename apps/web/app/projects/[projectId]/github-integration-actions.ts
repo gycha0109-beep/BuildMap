@@ -1,6 +1,6 @@
 "use server";
 import {providerV2Mode,providerNativeEnabled} from "@/lib/provider-cutover/v2";
-import {existingGitHubInstallationV2,disconnectGitHubV2} from "@/lib/provider-cutover/github";
+import {existingGitHubInstallationV2,disconnectGitHubV2,tryReuseGitHubRepositoryV2} from "@/lib/provider-cutover/github";
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -79,6 +79,9 @@ export async function beginGitHubReadConnectionAction(projectId: string, formDat
   }
 
   if(providerV2Mode()!=="legacy"){
+    let reused=false;
+    try{reused=await tryReuseGitHubRepositoryV2(supabase,linkId,link.url);}catch{redirect(integrationsPath(projectId,{error:"github-binding-save"}));}
+    if(reused){revalidatePath(`/projects/${projectId}/integrations`);redirect(integrationsPath(projectId,{updated:"github-read-connected"}));}
     let installationId:string|null;
     try{installationId=await existingGitHubInstallationV2(supabase,linkId);}catch{redirect(integrationsPath(projectId,{error:"github-binding-save"}));}
     if(!installationId){const state=createGitHubInstallState({projectId,linkId,userId:user.id});redirect(createGitHubInstallUrl(state));}
