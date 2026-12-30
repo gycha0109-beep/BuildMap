@@ -1,7 +1,8 @@
 import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
 const release=process.argv.includes("--release");
-const communityReview=process.argv.includes("--community-review");
-if(communityReview&&release)throw new Error("Community review cannot use live release flag");
+const communityRelease=release&&process.argv.includes("--community-release");
+const communityReview=process.argv.includes("--community-review")||communityRelease;
+if(process.argv.includes("--community-review")&&release)throw new Error("Community review cannot use live release flag");
 const providers=(process.argv.find(a=>a.startsWith("--social="))??(release?"--social=google,github":"--social=")).slice(9).split(",").filter(Boolean);assert.ok(providers.every(p=>["google","github"].includes(p))&&new Set(providers).size===providers.length);
 const source=path.resolve('.cloudflare/cutover-provider-stage');
 const out=path.resolve('.cloudflare/cutover-full-qa');const assets=path.join(out,'assets');
@@ -29,8 +30,10 @@ for(const [before,after] of [
 ])js=js.replaceAll(before,after);
 for(const page of ["privacy.html","terms.html"])fs.copyFileSync(path.resolve("scripts/fast-shell-expanded",page),path.join(assets,page));
 const homePath=path.join(assets,'index.html');
-const home=fs.readFileSync(homePath,'utf8').replace('AI Review','Review').replace('프로젝트에서 있었던 일을 편하게 남기면 BuildMap이 의미 있는 판단 후보만 골라 구조화하고, Builder가 공식 Decision으로 확정합니다.','프로젝트에서 있었던 일을 편하게 남기고, 중요한 판단을 직접 정리해 공식 Decision으로 확정합니다.');
-fs.writeFileSync(homePath,home.replace("</div></section></main>","<p><a href=\"/privacy.html\">개인정보 처리 안내</a> · <a href=\"/terms.html\">서비스 이용 안내</a></p></div></section></main>"));
+let home=fs.readFileSync(homePath,'utf8').replace('AI Review','Review').replace('프로젝트에서 있었던 일을 편하게 남기면 BuildMap이 의미 있는 판단 후보만 골라 구조화하고, Builder가 공식 Decision으로 확정합니다.','프로젝트에서 있었던 일을 편하게 남기고, 중요한 판단을 직접 정리해 공식 Decision으로 확정합니다.');
+if(!home.includes('href="/privacy.html"')) home=home.replace("</div></section></main>","<p><a href=\"/privacy.html\">개인정보 처리 안내</a> · <a href=\"/terms.html\">서비스 이용 안내</a></p></div></section></main>");
+if(communityRelease&&!home.includes('href="/community"'))home=home.replace('첫 Capture 남기기</a>','첫 Capture 남기기</a> <a class="button secondary" href="/community">개발 커뮤니티 둘러보기</a>');
+fs.writeFileSync(homePath,home);
 if(release){
  const fastPath=path.join(assets,'fast.html');
  fs.writeFileSync(fastPath,fs.readFileSync(fastPath,'utf8').replace('BuildMap · 독립 검수','BuildMap').replace('빠른 읽기 화면에는 JavaScript가 필요합니다.','BuildMap을 사용하려면 JavaScript가 필요합니다.'));
@@ -43,6 +46,7 @@ if(communityReview){
  for(const [src,dest] of [['index.html','community.html'],['app.js','__buildmap-community.js'],['styles.css','__buildmap-community.css']])fs.copyFileSync(path.join(community,src),path.join(assets,dest));
  config.vars.BUILDMAP_COMMUNITY_ENABLED='1';
 }else{delete config.vars.BUILDMAP_COMMUNITY_ENABLED;for(const filename of ['community.html','__buildmap-community.js','__buildmap-community.css']){const p=path.join(assets,filename);if(fs.existsSync(p))fs.unlinkSync(p);}}
+if(communityRelease){const headersPath=path.join(assets,"_headers");const old=fs.readFileSync(headersPath,"utf8");fs.writeFileSync(headersPath,old+"\n/community\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'\n  Referrer-Policy: no-referrer\n/community.html\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'\n  Referrer-Policy: no-referrer\n");}
 fs.writeFileSync(path.join(assets,'__buildmap-fast.js'),js);
 if(release){
  const fingerprint=(await import('node:crypto')).createHash('sha256').update(js).digest('hex').slice(0,12);
