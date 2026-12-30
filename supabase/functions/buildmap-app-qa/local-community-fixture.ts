@@ -23,7 +23,16 @@ Deno.serve({hostname:"127.0.0.1",port:scaleMode?55476:55466,onListen:()=>console
  if(u.pathname.startsWith("/api/"))return fail(503,"EXTERNAL_PROVIDER_DISABLED");
  if(["/","/login","/dashboard","/projects"].includes(u.pathname)){const dst=u.pathname==="/"?"/community":"/fast#"+u.pathname.slice(1)+u.search;return Response.redirect(origin+dst,303)}
  if(req.method!=="GET")return fail(405,"INVALID_METHOD");const file=assets[u.pathname];
- if(file){let body=await Deno.readTextFile(file[0]);if(scaleMode&&u.pathname==="/community")body=body.replace(/<body[^>]*>/,m=>m+'<div class="scale-qa-banner" role="status">독립 검수판 · 가상 개발자 1,000명 · 실제 서비스와 분리</div>');if(scaleMode&&u.pathname==="/__buildmap-community.css")body+="\n.scale-qa-banner{background:#edf4fb;color:#294766;text-align:center;font-size:12px;padding:7px 12px;border-bottom:1px solid #cfdfeb;}";if(u.pathname==="/__buildmap-fast.js")body=body.replace("const communityReviewEnabled=false;","const communityReviewEnabled=true;").replace('formAction("captureAndAssessAction",r,','formAction("createRoughNoteAction",r,');return new Response(body,{headers:{...security,"Content-Type":file[1]+";charset=utf-8"}})}
+ if(file){let body=await Deno.readTextFile(file[0]);if(scaleMode&&u.pathname==="/community")body=body.replace(/<body[^>]*>/,m=>m+'<div class="scale-qa-banner" role="status">독립 검수판 · 가상 개발자 1,000명 · 실제 서비스와 분리</div>');if(scaleMode&&u.pathname==="/__buildmap-community.css")body+="\n.scale-qa-banner{background:#edf4fb;color:#294766;text-align:center;font-size:12px;padding:7px 12px;border-bottom:1px solid #cfdfeb;}";if(u.pathname==="/__buildmap-fast.js"){body=body.replace("const communityReviewEnabled=false;","const communityReviewEnabled=true;").replace('formAction("captureAndAssessAction",r,','formAction("createRoughNoteAction",r,').replaceAll('"정리하기"','"기록 저장"').replace('retry.length?surface("Retry",','false?surface("Retry",');
+ for(const [before,after] of [
+ ["AI 이용 한도가 끝났거나 보류된 기록도 직접 정리할 수 있습니다.","기록한 내용을 직접 정리하고 판단 유형을 선택할 수 있습니다."],
+ ["원문은 AI 처리 전에 먼저 보존됩니다.","원문은 먼저 안전하게 보존됩니다."],
+ ['badge("AI triage","ai")','badge("기록","primary")'],
+ ["직접 판단 기록 또는 AI 판단 후보를 Review에서 확인할 수 있습니다.","Review에서 직접 판단 기록을 작성할 수 있습니다."],
+ ["Review에서 AI Candidate를 확인하고 Decision으로 기록하세요.","Review에서 직접 판단을 기록하고 Decision으로 확정하세요."],
+ ["AI가 중요하다고 제안한 판단 후보만 검토하고 공식 기록으로 확정합니다.","직접 입력하거나 기존에 준비된 판단 후보를 검토하고 공식 기록으로 확정합니다."],
+ ])body=body.replaceAll(before,after);
+ }return new Response(body,{headers:{...security,"Content-Type":file[1]+";charset=utf-8"}})}
  return fail(404,"NOT_FOUND");
 });
 
