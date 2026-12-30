@@ -52,7 +52,7 @@ function shell(route,builderName,project,content) {
   const original=projectId?projectHref(projectId)+(routeSegments[route.page]||""):route.page==="projects"?"/projects":"/dashboard";
   const globals=node("nav","nav-group",node("span","nav-label","BuildMap"),
     navLink("D","Dashboard",routeHref("dashboard"),route.page==="dashboard"),
-    navLink("P","Projects",routeHref("projects"),route.page==="projects"));
+    navLink("P","Projects",routeHref("projects"),route.page==="projects"),communityReviewEnabled?navLink("C","Community","/community",false):null);
   globals.setAttribute("aria-label","Global navigation");
   let current=null;
   if(projectId){
@@ -197,6 +197,7 @@ const HYPOTHESIS={assumed:"가정",validating:"검증 중",partially_validated:"
 const FEEDBACK={new:"New",reviewing:"Reviewing",reflected:"Reflected",not_reflected:"Not reflected"};
 const slugOk=v=>typeof v==="string"&&/^[a-z0-9가-힣][a-z0-9가-힣_-]{0,200}$/i.test(v);
 const decodeSlug=v=>{try{const decoded=decodeURIComponent(v);return slugOk(decoded)?decoded:null}catch{return null}};
+const communityReviewEnabled=false; // independent preview gate
 const socialLoginProviders=[]; // release build supplies explicitly verified providers
 const safeExternal=v=>{try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password?u.href:null}catch{return null}};
 function providerUrl(provider,value){const raw=safeExternal(value);if(!raw)return null;const u=new URL(raw);const host=u.hostname.toLowerCase();if(provider==="github"&&host==="github.com"&&/^\/[^/]+\/[^/]+(?:\/.*)?$/.test(u.pathname))return raw;if(provider==="notion"&&(host==="notion.so"||host.endsWith(".notion.so")||host==="notion.site"||host.endsWith(".notion.site")))return raw;if(provider==="figma"&&(host==="figma.com"||host==="www.figma.com"))return raw;return null;}

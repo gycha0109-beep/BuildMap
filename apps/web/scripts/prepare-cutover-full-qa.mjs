@@ -1,5 +1,7 @@
 import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
 const release=process.argv.includes("--release");
+const communityReview=process.argv.includes("--community-review");
+if(communityReview&&release)throw new Error("Community review cannot use live release flag");
 const providers=(process.argv.find(a=>a.startsWith("--social="))??(release?"--social=google,github":"--social=")).slice(9).split(",").filter(Boolean);assert.ok(providers.every(p=>["google","github"].includes(p))&&new Set(providers).size===providers.length);
 const source=path.resolve('.cloudflare/cutover-provider-stage');
 const out=path.resolve('.cloudflare/cutover-full-qa');const assets=path.join(out,'assets');
@@ -7,8 +9,8 @@ const config=JSON.parse(fs.readFileSync(path.join(source,'wrangler.json'),'utf8'
 assert.equal(config.name,'buildmap-connected-preview');assert.equal(config.vars.BUILDMAP_APP_ORIGIN,'https://buildmap-connected-preview.gycha0109.workers.dev');
 fs.mkdirSync(assets,{recursive:true});for(const name of ['index.html','fast.html','__buildmap-static-home.css','__buildmap-fast.css','_headers'])fs.copyFileSync(path.join(source,'assets',name),path.join(assets,name));
 let js=fs.readFileSync('scripts/fast-shell-expanded/app.js','utf8').replace('const socialLoginProviders=[];',`const socialLoginProviders=${JSON.stringify(providers)};`);
-const old='function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));}';if(!release)assert.ok(js.includes(old));
-if(!release)js=js.replace(old,'function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));if(!busy){const notice=document.createElement("div");notice.textContent="운영 전 검수판: 기존 데이터는 그대로 유지되며 AI 자동 분류는 비활성 상태입니다.";notice.setAttribute("role","status");notice.className="alert";root.prepend(notice);}}');
+const old='function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));}';if(!release&&!communityReview)assert.ok(js.includes(old));
+if(!release&&!communityReview)js=js.replace(old,'function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));if(!busy){const notice=document.createElement("div");notice.textContent="운영 전 검수판: 기존 데이터는 그대로 유지되며 AI 자동 분류는 비활성 상태입니다.";notice.setAttribute("role","status");notice.className="alert";root.prepend(notice);}}');
 // Initial release is manual-first. Existing already-created AI drafts remain reviewable, no new AI request is exposed.
 js=js.replace('formAction("captureAndAssessAction",r,','formAction("createRoughNoteAction",r,').replaceAll('"정리하기"','"기록 저장"');
 js=js.replace('retry.length?surface("Retry",','false?surface("Retry",');
@@ -35,6 +37,12 @@ if(release){
  js=js.replaceAll('BuildMap · 읽기 전용','BuildMap').replace('node("div","fast-fallback",link("muted",original,"기존 화면 열기 ↗")),','').replace(',button(original,"기존 화면 열기",true)','').replace('잠시 후 다시 시도하거나 기존 화면을 이용해 주세요.','잠시 후 다시 시도해 주세요.');
 }
 
+if(communityReview){
+ js=js.replace('const communityReviewEnabled=false;', 'const communityReviewEnabled=true;');
+ const community=path.resolve('scripts/community-preview');
+ for(const [src,dest] of [['index.html','community.html'],['app.js','__buildmap-community.js'],['styles.css','__buildmap-community.css']])fs.copyFileSync(path.join(community,src),path.join(assets,dest));
+ config.vars.BUILDMAP_COMMUNITY_ENABLED='1';
+}else{delete config.vars.BUILDMAP_COMMUNITY_ENABLED;for(const filename of ['community.html','__buildmap-community.js','__buildmap-community.css']){const p=path.join(assets,filename);if(fs.existsSync(p))fs.unlinkSync(p);}}
 fs.writeFileSync(path.join(assets,'__buildmap-fast.js'),js);
 if(release){
  const fingerprint=(await import('node:crypto')).createHash('sha256').update(js).digest('hex').slice(0,12);
