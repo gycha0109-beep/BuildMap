@@ -9,7 +9,7 @@ const cardTypeLabels = Object.freeze({
   feature_added: "기능 추가", feature_removed: "기능 제거", decision_kept: "판단 유지", decision_changed: "판단 변경",
   pivot: "방향 전환", release: "릴리즈", handoff_note: "인수인계 메모"
 });
-const lifecycleLabels = Object.freeze({builder_draft:"Builder Draft",active:"Active",paused:"Paused",completed:"Completed"});
+const lifecycleLabels = Object.freeze({idea:"기획",building:"개발 중",testing:"테스트",beta:"베타",operating:"운영 중",paused:"일시 중단",ended:"종료",builder_draft:"Builder Draft",active:"Active",completed:"Completed"});
 const visibilityLabels = Object.freeze({private:"Private",unlisted:"Unlisted",public:"Public"});
 const text = value => typeof value === "string" ? value : typeof value === "number" && Number.isFinite(value) ? String(value) : "";
 const list = value => Array.isArray(value) ? value.filter(item => item && typeof item === "object" && !Array.isArray(item)) : [];
@@ -82,6 +82,15 @@ function projectItems(projects,limit=Infinity) {
   }));
 }
 
+function confirmField(value,copy){const box=node("input","");box.name="confirm";box.type="checkbox";box.value=value;box.required=true;return node("label","row fast-checkbox",box,node("span","",copy));}
+function expand(title,...contents){return node("details","subpanel",node("summary","",title),node("div","stack",contents));}
+function confirmArchive(action,route,values,labelText,copy){return expand(labelText,formAction(action,route,[...Object.entries(values).map(([k,v])=>hidden(k,v)),confirmField("archive",copy)],"보관 확인",{secondary:true}));}
+function accountServices(data){
+ const requests=list(data.accountRequests),categoryLabels={help:"도움 요청",privacy:"개인정보 문의","account-deletion":"계정 삭제 요청"};
+ return surface("Account","계정 및 문의","이곳에서 서비스·개인정보 문의 또는 계정 삭제를 요청할 수 있습니다. 삭제 요청은 즉시 삭제를 실행하지 않습니다.",null,
+  requests.length?node("ul","compact-list",requests.map(r=>node("li","compact-item",node("div","row",node("strong","",label(categoryLabels,r.category)),badge(label({received:"접수됨",pending:"접수 대기",reviewing:"검토 중",completed:"완료",closed:"종료"},r.status))),meta(date(r.created_at))))):null,
+  ...Object.entries(categoryLabels).map(([category,title])=>expand(title,formAction("submitAccountServiceRequestAction",{page:"dashboard"},[hidden("category",category),field("body","요청 내용","",{rows:4,max:2000,required:true}),category==="account-deletion"?confirmField("request","계정 삭제 요청을 제출합니다. 즉시 삭제되지 않습니다."):null],"요청 보내기",{secondary:true}))));
+}
 function dashboard(data) {
   const projects=list(data.projects), recent=list(data.recentDecisions);
   const latest=projects.find(p=>id(p.id));
@@ -91,15 +100,15 @@ function dashboard(data) {
     :node("section","hero-card",node("p","eyebrow","Start capturing"),node("h2","","첫 프로젝트를 만들고 바로 Capture를 시작하세요."),node("p","","Problem이나 Hypothesis를 먼저 정리할 필요 없이, 만드는 과정에서 생긴 일을 그대로 남기면 됩니다."),button(routeHref("projects"),"프로젝트 만들기"));
   const timeline=recent.length?node("div","timeline",recent.map(decision=>node("div","timeline-item",date(decision.approved_at)&&node("time","",date(decision.approved_at)),id(decision.project_id)?link("",routeHref("decisions",decision.project_id),node("strong","",decision.title)):node("strong","",decision.title),node("p","",projectById.get(decision.project_id)?.title||"Project")))):empty("아직 Decision이 없습니다.","Capture에서 중요한 판단이 생기면 Review를 거쳐 이곳에 쌓입니다.");
   return node("div","page-stack",pageHeader("Builder dashboard","중요한 판단을 놓치지 마세요.","정리하지 말고 먼저 남기세요. BuildMap이 의미 있는 판단 후보만 Review로 올립니다.",button(routeHref("projects"),"프로젝트 관리",true)),
-    capture,node("div","metric-grid",metric("Projects",projects.length,"진행 중 프로젝트"),metric("Open Review",count(data.reviewCount),"Builder 확인 필요"),metric("Decisions",count(data.approvedCount),"공식 판단 기록")),
-    node("div","dashboard-grid",surface("Projects","최근 프로젝트","",button(routeHref("projects"),"전체 보기",true),projectItems(projects,4)),surface("Decision timeline","최근 공식 판단","",null,timeline)));
+    optionalStatus({query:parseRoute()?.query}),capture,node("div","metric-grid",metric("Projects",projects.length,"진행 중 프로젝트"),metric("Open Review",count(data.reviewCount),"Builder 확인 필요"),metric("Decisions",count(data.approvedCount),"공식 판단 기록")),
+    node("div","dashboard-grid",surface("Projects","최근 프로젝트","",button(routeHref("projects"),"전체 보기",true),projectItems(projects,4)),surface("Decision timeline","최근 공식 판단","",null,timeline)),accountServices(data));
 }
 
 function projects(data) {
-  const rows=list(data.projects);
-  return node("div","page-stack",pageHeader("Projects","프로젝트","프로젝트를 만들면 바로 Capture를 시작할 수 있습니다. 문제 정의나 가설을 먼저 작성할 필요는 없습니다.",button(routeHref("dashboard"),"Dashboard",true)),
+  const rows=list(data.projects),archived=list(data.archivedProjects);
+  return node("div","page-stack",pageHeader("Projects","프로젝트","프로젝트를 만들면 바로 Capture를 시작할 수 있습니다. 문제 정의나 가설을 먼저 작성할 필요는 없습니다.",button(routeHref("dashboard"),"Dashboard",true)),optionalStatus({query:parseRoute()?.query}),
     node("div","projects-layout",surface("Project index","내 프로젝트","최근 변경 순으로 표시됩니다.",badge(rows.length+" projects","primary"),projectItems(rows)),
-      surface("New project","이름만 정하고 시작하세요","생성 직후 Capture로 이동합니다. 프로젝트 설명은 필요할 때만 짧게 남기면 됩니다.",null,formAction("createProjectAction",{},[field("title","프로젝트 이름","",{max:120,required:true}),field("description","한 줄 설명 · 선택","",{rows:4,max:280})],"만들고 Capture 시작"))));
+      surface("New project","이름만 정하고 시작하세요","생성 직후 Capture로 이동합니다. 프로젝트 설명은 필요할 때만 짧게 남기면 됩니다.",null,formAction("createProjectAction",{},[field("title","프로젝트 이름","",{max:120,required:true}),field("description","한 줄 설명 · 선택","",{rows:4,max:280})],"만들고 Capture 시작"))),archived.length?surface("Archive","보관한 프로젝트","복원한 프로젝트는 비공개 상태로 돌아옵니다.",badge(archived.length),node("ul","compact-list",archived.map(p=>node("li","compact-item",node("strong","",p.title),node("p","muted",p.one_line_description),meta(date(p.archived_at)),miniForm("restoreArchivedProjectAction",{page:"projects"},{projectId:p.id},"비공개로 복원"))))):null);
 }
 
 function firstDecisionActivation(project,activation){
@@ -153,7 +162,10 @@ function overview(data,route) {
   const timelineView=timeline.length?node("div","timeline",timeline.map(card=>node("div","timeline-item",date(card.approved_at)&&node("time","",date(card.approved_at)),card.importance==="major_turning_point"&&styled(node("div","",badge("주요 전환점","review")),"fast-point-gap"),node("strong","",card.title),node("p","",label(cardTypeLabels,card.card_type)," — ",direction(card)))),current&&node("div","timeline-item",node("time","","현재"),node("strong","","Current direction"),node("p","",current))):
     empty("아직 Decision Timeline이 비어 있습니다.","Capture에서 중요한 판단을 남기면 프로젝트의 변화 흐름이 만들어집니다.");
   return node("div","page-stack",projectHeader(project,route,data.activation),rowHead("Project overview","프로젝트가 여기까지 온 이유","현재 방향과 그 방향을 만든 주요 Decision을 한눈에 확인합니다.",button(routeHref("workspace",project.id),"Capture 남기기")),
-    currentDirection(latest,project.id,true),
+    optionalStatus(route),currentDirection(latest,project.id,true),
+    surface("Project settings","프로젝트 관리","프로젝트 정보 수정 및 보관",null,
+     expand("프로젝트 정보 수정",formAction("updateProjectDetailsAction",route,[field("title","프로젝트 이름",project.title,{max:120,required:true}),field("description","한 줄 설명",project.one_line_description,{rows:3,max:280}),selectField("lifecycleStatus","진행 상태",Object.entries(lifecycleLabels).filter(([k])=>["idea","building","testing","beta","operating","paused","ended"].includes(k)),project.lifecycle_status)],"저장")),
+     confirmArchive("archiveProjectAction",route,{},"프로젝트 보관","프로젝트가 비공개로 전환됩니다. 목록에서 다시 복원할 수 있습니다.")),
     node("div","form-grid-3",latestMetric,metric("Open Review",count(data.reviewCount),data.reviewCount>0?"Builder 확인이 필요한 판단 후보":"검토 대기 항목 없음",routeHref("review",project.id)),metric("Major Turning Points",pointCount,"프로젝트 방향을 크게 바꾼 공식 판단",routeHref("decisions",project.id))),
     node("div","overview-grid",surface("Project map preview","How this project got here","최근 공식 판단을 오래된 순서부터 현재 방향까지 이어서 봅니다.",button(routeHref("decisions",project.id),"전체 Project Map",true),timelineView),
       styled(node("div","page-stack",surface("Latest decision","최근 공식 판단","",null,latest?decisionCard(latest,true):empty("아직 승인된 판단이 없습니다.","Review에서 AI Candidate를 확인하고 Decision으로 기록하세요.")),
@@ -170,7 +182,7 @@ function decisions(data,route) {
     node("div","subpanel",node("div","row",node("div","",node("strong","",isPublic?"현재 외부에서 읽을 수 있습니다.":"현재 Builder에게만 보입니다."),node("p","muted","Builder가 공개 또는 비공개 상태를 선택합니다.")),node("div","header-actions",publicHref&&button(publicHash("public",project.public_slug),"Public Map 열기 ↗",true),miniForm(isPublic?"unpublishProjectAction":"publishProjectAction",route,{},isPublic?"프로젝트 비공개":"Public Map 공개",!isPublic)))),
     rows.length?styled(node("div","stack",node("div","",node("strong","","Decision 공개 상태"),node("p","section-help","공식 기록의 공개 상태와 민감도를 확인합니다.")),node("ul","compact-list",rows.map(card=>node("li","compact-item",node("p","",card.title),node("div","metadata-row",label(cardTypeLabels,card.card_type),date(card.approved_at),card.sensitivity_status==="sensitive"?badge("Sensitive · hidden","danger"):card.visibility_status==="published"?badge("Public","success"):card.visibility_status==="publishable"?badge("Publishable","primary"):badge("Internal")),node("div","header-actions",card.sensitivity_status!=="sensitive"&&miniForm(card.visibility_status==="published"?"hideDecisionAction":"publishDecisionAction",route,{changeCardId:card.id},card.visibility_status==="published"?"공개에서 내리기":"Public Map에 공개"),miniForm(card.sensitivity_status==="sensitive"?"markDecisionNormalAction":"markDecisionSensitiveAction",route,{changeCardId:card.id},card.sensitivity_status==="sensitive"?"민감 해제":"민감 처리")))))),"fast-publications-gap"):null);
   const cards=rows.length?styled(node("div","timeline",rows.map((card,index)=>{
-    const item=node("div","timeline-item",styled(node("div","metadata-row","Decision "+(index+1)+" / "+rows.length,card.visibility_status==="published"&&card.sensitivity_status==="normal"?badge("Public","success"):card.sensitivity_status==="sensitive"?badge("Sensitive","danger"):badge("Internal")),"fast-card-meta"),decisionCard(card));
+    const item=node("div","timeline-item",styled(node("div","metadata-row","Decision "+(index+1)+" / "+rows.length,card.visibility_status==="published"&&card.sensitivity_status==="normal"?badge("Public","success"):card.sensitivity_status==="sensitive"?badge("Sensitive","danger"):badge("Internal")),"fast-card-meta"),decisionCard(card),card.revision_of_change_card_id?node("p","muted","기존 Decision의 수정 기록 · 원본 유지"):null,expand("새 수정 초안 만들기",node("p","muted","승인된 원본은 변경되지 않으며 새로운 비공개 초안을 만듭니다."),miniForm("createDecisionRevisionAction",route,{changeCardId:card.id},"수정 초안 만들기")));
     if(id(card.id))item.id="decision-"+card.id;
     return item;
   }),current&&node("div","timeline-item",node("time","","현재"),node("strong","","Current direction"),node("p","",current))),"fast-timeline-gap"):null;
@@ -240,11 +252,11 @@ const formDrafts=new Map(),pendingRequests=new Map(),DRAFT_TTL=30*60*1000;
 const idempotentActions=new Set(["createProjectAction","createRoughNoteAction","submitExternalFeedbackAction","captureAndAssessAction","captureFromDashboardAction"]);
 let returnAfterLogin=null;
 function draftKey(form,action,route){
- if(["signInAction","signUpAction","signOutAction"].includes(action))return null;
+ if(["signInAction","signUpAction","signOutAction","verifyAuthEmailOtpAction","resendSignupOtpAction","requestPasswordRecoveryAction","completePasswordRecoveryAction"].includes(action))return null;
  const source=[...form.querySelectorAll('input[type="hidden"]')].map(e=>[e.name,e.value]);
  return JSON.stringify([route?.page||"dashboard",route?.projectId||"",route?.publicSlug||"",action,source]);
 }
-function draftControls(form){return [...form.querySelectorAll("textarea,select,input:not([type=hidden]):not([type=password]):not([type=email]):not([type=file])")].filter(e=>e.name&&!e.disabled);}
+function draftControls(form){return [...form.querySelectorAll("textarea,select,input:not([type=hidden]):not([type=password]):not([type=email]):not([type=file])")].filter(e=>e.name&&e.name!=="confirm"&&!e.disabled);}
 function readDraft(form){return Object.fromEntries(draftControls(form).map(e=>[e.name,e.type==="checkbox"?e.checked:e.value]));}
 function saveDraft(key,form){
  if(!key)return;
@@ -317,15 +329,16 @@ function formAction(action,route,children,labelText,extra={}){
  return form;
 }
 const miniForm=(action,r,values,title,secondary=true)=>formAction(action,r,Object.entries(values).map(([k,v])=>hidden(k,v)),title,{cls:"fast-inline-form",secondary});
-const loginStatus=(r)=>{const code=r.query?.get("error"),messages={"missing-fields":"이메일과 비밀번호를 모두 입력해 주세요.","invalid-credentials":"로그인 정보를 확인해 주세요.","email-not-confirmed":"이메일 인증이 필요합니다. 받은 확인 메일에서 인증을 완료해 주세요.","email-rate-limit":"기본 메일 발송 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.","profile-bootstrap":"계정 프로필을 준비하지 못했습니다. 다시 시도해 주세요.","password-length":"비밀번호는 8자 이상이어야 합니다.","signup-failed":"회원가입을 완료하지 못했습니다.","confirmation-failed":"이메일 확인 링크가 유효하지 않거나 만료되었습니다."};return code&&Object.hasOwn(messages,code)?toast(messages[code]):r.query?.get("message")==="check-email"?toast("확인 이메일을 보냈습니다. 이메일 인증 후 다시 접속해 주세요.","success"):null;};
+const loginStatus=(r)=>{const code=r.query?.get("error"),messages={"missing-fields":"이메일과 비밀번호를 모두 입력해 주세요.","invalid-credentials":"로그인 정보를 확인해 주세요.","email-not-confirmed":"이메일 인증이 필요합니다. 받은 확인 메일에서 인증을 완료해 주세요.","email-rate-limit":"기본 메일 발송 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.","profile-bootstrap":"계정 프로필을 준비하지 못했습니다. 다시 시도해 주세요.","password-length":"비밀번호는 8자 이상이어야 합니다.","signup-failed":"회원가입을 완료하지 못했습니다.","confirmation-failed":"이메일 확인 링크가 유효하지 않거나 만료되었습니다.","otp-invalid":"인증번호가 올바르지 않거나 만료되었습니다. 받은 번호를 확인하거나 다시 요청해 주세요.","recovery-email-invalid":"이메일 주소를 확인해 주세요.","recovery-unavailable":"비밀번호 복구를 현재 이용할 수 없습니다.","recovery-password-invalid":"8자 이상 비밀번호와 확인 입력이 일치해야 합니다.","recovery-update-failed":"비밀번호를 변경하지 못했습니다. 다시 시도해 주세요."};return code&&Object.hasOwn(messages,code)?toast(messages[code]):r.query?.get("message")==="check-email"?toast("확인 이메일을 보냈습니다. 이메일 인증 후 다시 접속해 주세요.","success"):r.query?.get("message")==="recovery-requested"?toast("등록된 이메일이라면 복구 안내를 받을 수 있습니다.","success"):r.query?.get("message")==="password-updated"?toast("비밀번호가 변경되었습니다. 새 비밀번호로 로그인하세요.","success"):null;};
 const optionalStatus=(route)=>route.query?.get("error")==="figma-public-connection-pending"?toast("Figma의 일반 사용자 공개 연결을 준비 중입니다. 이미 연결된 자료는 계속 열람할 수 있습니다."): route.query?.get("error")==="figma-rate-limited"?toast("Figma의 연결 요청 한도에 도달했습니다. 기존 연결은 그대로 유지됩니다. "+(/^[1-9][0-9]{0,8}$/.test(route.query.get("retryAfter")||"")?Math.ceil(Number(route.query.get("retryAfter"))/60)+"분 뒤에 다시 시도해 주세요.":"Figma가 허용하는 다음 요청 시점 이후 다시 시도해 주세요.")):route.query?.get("error")?toast("요청을 완료하지 못했습니다. 입력과 권한을 확인해 주세요."):route.query?.get("updated")||route.query?.get("message")?toast("요청을 처리했습니다.","success"):null;
 function workspace(data,r){
- const captures=list(data.captures),hypotheses=list(data.hypotheses),problem=data.problem;
+ const captures=list(data.captures),archived=list(data.archivedCaptures),hypotheses=list(data.hypotheses),problem=data.problem;
  return node("div","page-stack",projectHeader(data.project,r,data.activation),optionalStatus(r),
    node("section","editor-card",sectionHead("Capture","지금 프로젝트에서 무슨 일이 있었나요?","구현 중 발견, 사용자 반응, 고민, 방향 변경을 그대로 적으세요. 원문은 AI 처리 전에 먼저 보존됩니다.",badge("AI triage","ai")),
      formAction("captureAndAssessAction",r,[field("body","Capture","",{rows:7,max:10000,required:true,placeholder:"구현 과정에서 생긴 발견과 판단을 그대로 기록하세요."}),node("p","muted","단순 작업은 보관하고, 의미 있는 판단만 Review로 올립니다.")],"정리하기")),
    surface("Recent captures","최근 기록","",button(projectPage("review",r.projectId),"Review 열기",true),
-     captures.length?node("ul","compact-list",captures.map(c=>node("li","compact-item",node("p","note-body",c.body),node("div","row",meta(date(c.created_at)),badge(c.converted_to_change_card_at?"Decision 전환됨":"원문 보존됨"))))):empty("아직 Capture가 없습니다.","지금 프로젝트에서 생긴 일을 기록해 보세요.")),
+     captures.length?node("ul","compact-list",captures.map(c=>node("li","compact-item",node("p","note-body",c.body),node("div","row",meta(date(c.created_at)),badge(c.converted_to_change_card_at?"Decision 전환됨":"원문 보존됨")),c.editable===true?expand("기록 수정 또는 보관",formAction("updatePersonalNoteAction",r,[hidden("noteId",c.id),field("body","기록 내용",c.body,{rows:4,max:10000,required:true})],"수정 저장"),confirmArchive("archivePersonalNoteAction",r,{noteId:c.id},"기록 보관","보관 후 다시 복원할 수 있습니다.")):null))):empty("아직 Capture가 없습니다.","지금 프로젝트에서 생긴 일을 기록해 보세요.")),
+   archived.length?surface("Archive","보관한 개인 기록","복원하면 최근 기록에 다시 표시됩니다.",badge(archived.length),node("ul","compact-list",archived.map(c=>node("li","compact-item",node("p","note-body",c.body),meta(date(c.archived_at)),miniForm("restorePersonalNoteAction",r,{noteId:c.id},"복원"))))):null,
    rowHead("Project context · optional","필요할 때만 맥락을 정리하세요","문제와 가설을 필수 단계로 만들지 않습니다. 필요할 때만 보완하세요."),
    node("div","workspace-grid",
      node("section","editor-card",sectionHead("Current problem","현재 문제 정의","누구의 어떤 문제를 해결하려는지 정리합니다."),
@@ -353,7 +366,7 @@ function review(data,r){
    retry.length?surface("Retry","AI 처리 다시 시도","원문은 보존되어 있습니다. 필요할 때 다시 AI 판단을 요청하세요.",badge(retry.length,"review"),node("div","page-stack",retry.map(c=>node("article","record-card",node("div","record-card-body",badge("원문 보존됨","review"),node("p","note-body",c.body),miniForm("assessExistingCaptureAction",r,{roughNoteId:c.id},"AI 처리 다시 시도")))))):null,
    manual.length?surface("Manual Decision","직접 판단 기록하기","AI 이용 한도가 끝났거나 보류된 기록도 직접 정리할 수 있습니다. 원문은 보존되고 확정 전에는 비공개 초안입니다.",badge(manual.length),node("div","page-stack",manual.map(c=>node("article","record-card",node("div","record-card-body",badge("직접 작성"),node("p","note-body",c.body),node("details","",node("summary","","직접 Decision 초안 작성"),formAction("createManualDecisionAction",r,[hidden("roughNoteId",c.id),node("div","form-grid-2",selectField("suggestedType","판단 유형",Object.entries(cardTypeLabels),"decision_changed"),field("suggestedTitle","제목","",{max:500,required:true})),field("structuredSummary","요약","",{rows:4,max:10000,required:true}),node("div","form-grid-2",field("evidence","근거","",{rows:3,max:10000}),field("decision","판단","",{rows:3,max:10000}),field("changeContent","무엇이 바뀌었나","",{rows:3,max:10000}),field("nextCheck","다음에 확인할 점","",{rows:3,max:10000})),node("div","form-grid-3",selectField("problemDefinitionId","문제 정의",[["","연결하지 않음"],...(problem?[[problem.id,problem.current_text]]:[])],""),selectField("hypothesisId","가설",[["","연결하지 않음"],...hypotheses.map(h=>[h.id,h.statement])],""),selectField("importance","중요도",[["normal","일반"],["major_turning_point","주요 전환점"]],"normal"))],"비공개 초안 저장"))))))):null,
    candidates.length?surface("Decision candidates","검토할 판단 후보","",badge(candidates.length,"ai"),node("div","page-stack",candidates.map(renderCandidate))):null,
-   pending.length?surface("Recovery","기록 마무리 필요","이미 생성된 Decision의 확정을 완료합니다.",badge(pending.length,"review"),node("div","page-stack",pending.map(c=>node("article","review-card",node("div","row",node("div","",badge(label(cardTypeLabels,c.card_type)),c.rough_note_id&&!c.ai_draft_id?badge("직접 작성 · 확정 대기","review"):null,node("h3","",c.title)),miniForm("finalizePendingDecisionAction",r,{changeCardId:c.id},"Decision 확정 마무리",false)))))):null);
+   pending.length?surface("Recovery","기록 마무리 필요","수정 내용을 먼저 저장하고 공식 기록으로 확정할 수 있습니다.",badge(pending.length,"review"),node("div","page-stack",pending.map(c=>node("article","review-card",node("div","row",node("div","",badge(label(cardTypeLabels,c.card_type)),c.rough_note_id&&!c.ai_draft_id?badge("직접 작성 · 확정 대기","review"):null,c.revision_of_change_card_id?badge("수정 초안 · 원본 유지","review"):null,node("h3","",c.title)),miniForm("finalizePendingDecisionAction",r,{changeCardId:c.id},"Decision 확정 마무리",false)),typeof c.structured_summary==="string"?expand("초안 수정",formAction("updateChangeCardDraftAction",r,[hidden("changeCardId",c.id),selectField("cardType","판단 유형",Object.entries(cardTypeLabels),c.card_type),field("title","제목",c.title,{max:500,required:true}),field("structuredSummary","요약",c.structured_summary,{rows:4,max:10000,required:true}),node("div","form-grid-2",field("evidence","근거",c.evidence,{rows:3,max:10000}),field("decision","판단",c.decision,{rows:3,max:10000}),field("changeContent","변경",c.change_content,{rows:3,max:10000}),field("nextCheck","다음 확인",c.next_check,{rows:3,max:10000})),selectField("importance","중요도",[["normal","일반"],["major_turning_point","주요 전환점"]],c.importance)],"초안 저장")):null,confirmArchive("archiveDecisionDraftAction",r,{changeCardId:c.id},"초안 보관","확정 전 초안만 보관합니다. 기존 승인 기록은 유지됩니다."))))):null);
 }
 function feedback(data,r){
  const requests=list(data.requests),feedbacks=list(data.feedbacks),captures=list(data.captures),cards=list(data.cards);
@@ -463,7 +476,7 @@ function publicFrame(project,feedbackMode,body){
  return node("main","fast-scout-shell",scout("frame",scout("topbar",link("fast-scout-brand",feedbackMode?publicHash("public",project.public_slug):"/",node("span","brand-mark","BM"),"BuildMap"),node("span","fast-scout-scoutLabel",feedbackMode?"External Feedback · Scout view":"Public Project Map · Scout view")),
     scout("projectHeader",scout("projectMeta",badge(label(lifecycleLabels,project.lifecycle_status)||"Public","primary"),node("span","",project.builder_display_name),project.last_activity_at&&node("span","","마지막 변화 "+date(project.last_activity_at))),
     node("h1","",feedbackMode?"Builder가 외부 관점을 요청한 질문":project.title),node("p","fast-scout-projectLead",feedbackMode?project.title+"에 대한 피드백은 Builder의 내부 검토로 전달됩니다.":project.one_line_description)),body,
-    node("footer","fast-scout-footer","BuildMap · Builder가 선택해 공개한 기록입니다.",project.builder_bio&&node("span","",project.builder_bio))));
+    node("footer","fast-scout-footer","BuildMap · Builder가 선택해 공개한 기록입니다.",project.builder_bio&&node("span","",project.builder_bio),node("span","","피드백은 작성자가 공개 선택할 수 있습니다. 개인정보와 비밀정보는 입력하지 마세요. 계정 관련 문의는 로그인 후 Dashboard에서 제출할 수 있습니다."))));
 }
 function publicProject(data,r){
  const p=data.project,rows=list(data.decisions),latest=rows.at(-1),points=rows.filter(c=>c.importance==="major_turning_point"),links=list(data.links),current=direction(latest);
@@ -488,9 +501,11 @@ function publicFeedback(data,r){
  return publicFrame(p,true,[r.query?.has("submitted")?toast("피드백을 제출했습니다. Builder가 검토하기 전까지 공개되지 않습니다.","success"):optionalStatus(r),cards.length?scout("sideStack",cards):scout("mapCard",scout("empty","현재 열려 있는 Feedback Request가 없습니다.")),button(publicHash("public",r.publicSlug),"Public Project Map으로 돌아가기",true)]);
 }
 function loginPage(r){
- const next=r.query?.get("next"),nextMatch=typeof next==="string"?next.match(/^\/p\/([^/]+)(\/feedback)?$/i):null,safeSlug=nextMatch?decodeSlug(nextMatch[1]):null,safeNext=safeSlug?"/p/"+encodeURIComponent(safeSlug)+(nextMatch[2]||""):"",scoutFlow=Boolean(safeNext);
+ const message=r.query?.get("message"),next=r.query?.get("next"),nextMatch=typeof next==="string"?next.match(/^\/p\/([^/]+)(\/feedback)?$/i):null,safeSlug=nextMatch?decodeSlug(nextMatch[1]):null,safeNext=safeSlug?"/p/"+encodeURIComponent(safeSlug)+(nextMatch[2]||""):"",scoutFlow=Boolean(safeNext);
  return node("main","public-shell",node("section","public-card narrow",link("public-brand","/",node("span","brand-mark","BM"),"BuildMap"),node("div","auth-title",node("p","eyebrow",scoutFlow?"Scout account":"Builder account"),node("h1","",scoutFlow?"피드백을 남기기 위해 로그인":"다시 판단 흐름으로 돌아가기"),node("p","",scoutFlow?"External Feedback은 로그인 사용자만 작성할 수 있으며 제출 내용은 먼저 Builder 내부 검토로 들어갑니다.":"로그인하거나 새 Builder 계정을 만드세요.")),loginStatus(r),returnAfterLogin?toast("로그인하면 이전 화면으로 돌아갑니다.","success"):null,
-   formAction("signInAction",r,[safeNext&&hidden("next",safeNext),field("email","이메일","",{type:"email",required:true,autocomplete:"email"}),field("password","비밀번호","",{type:"password",min:8,required:true,autocomplete:"current-password"}),node("div","row",submit("로그인",false,"signInAction"),submit("회원가입",true,"signUpAction"))],null)));
+   message==="password-recovery"?formAction("completePasswordRecoveryAction",r,[field("password","새 비밀번호","",{type:"password",min:8,max:128,required:true,autocomplete:"new-password"}),field("confirmPassword","새 비밀번호 확인","",{type:"password",min:8,max:128,required:true,autocomplete:"new-password"})],"비밀번호 변경"):
+   message==="check-email"||message==="recovery-requested"?node("div","stack",node("p","muted",message==="check-email"?"이메일에 받은 6자리 인증번호를 입력하세요.":"이메일에 받은 복구 인증번호를 입력하세요."),formAction("verifyAuthEmailOtpAction",r,[hidden("purpose",message==="check-email"?"signup":"recovery"),field("email","이메일","",{type:"email",required:true,autocomplete:"email"}),field("token","6자리 인증번호","",{max:6,min:6,required:true,autocomplete:"one-time-code"})],"인증하기"),message==="check-email"?expand("인증 메일 다시 보내기",formAction("resendSignupOtpAction",r,[field("email","이메일","",{type:"email",required:true,autocomplete:"email"})],"다시 보내기")):null,button("#login","로그인 화면으로",true)):
+   node("div","stack",formAction("signInAction",r,[safeNext&&hidden("next",safeNext),field("email","이메일","",{type:"email",required:true,autocomplete:"email"}),field("password","비밀번호","",{type:"password",min:8,required:true,autocomplete:"current-password"}),node("div","row",submit("로그인",false,"signInAction"),submit("회원가입",true,"signUpAction"))],null),expand("비밀번호를 잊으셨나요?",formAction("requestPasswordRecoveryAction",r,[field("email","이메일","",{type:"email",required:true,autocomplete:"email"})],"복구 메일 요청"))),node("p","muted","공개한 기록은 외부에서 볼 수 있습니다. 개인정보나 비밀정보는 입력하지 마세요. 계정·개인정보 문의는 로그인 후 Dashboard에서 제출할 수 있습니다.")));
 }
 
 let currentController;
