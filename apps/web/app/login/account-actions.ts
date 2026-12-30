@@ -1,5 +1,6 @@
 "use server";
 import {redirect} from "next/navigation";
+import {cookies} from "next/headers";
 import {createClient} from "@/lib/supabase/server";
 import {ensureBuilderContext,ensureUserProfile} from "@/lib/buildmap/account";
 const login=(message:string)=>"/login?message="+encodeURIComponent(message);
@@ -47,4 +48,24 @@ export async function resendSignupOtpAction(formData:FormData){
  const sb=await createClient(),result=await sb.auth.resend({type:"signup",email});
  if((result.error?.code==="over_email_send_rate_limit"||result.error?.status===429))redirect("/login?error=email-rate-limit&message=check-email");
  redirect(login("check-email"));
+}
+
+// Only identity scopes; source-provider repository read connections are separate.
+export async function signInWithProviderAction(formData:FormData){
+ const provider=String(formData.get("provider")??"");
+ const origin=process.env.BUILDMAP_APP_ORIGIN?.trim();
+ const nextRaw=String(formData.get("next")??"");
+ const next=/^\/p\/[a-z0-9가-힣_%.-]+(?:\/feedback)?$/i.test(nextRaw)&&nextRaw.length<=400?nextRaw:null;
+ const error=(code:string)=>"/login?"+new URLSearchParams({error:code,...(next?{next}:{})}).toString();
+ if(provider!=="google"&&provider!=="github")redirect(error("social-unavailable"));
+ if(formData.get("acceptUseNotice")!=="on")redirect(error("notice-required"));
+ if(origin!=="https://buildmap-connected-preview.gycha0109.workers.dev")redirect(error("social-unavailable"));
+ const callback=new URL("/auth/confirm",origin);callback.searchParams.set("social","1");if(next)callback.searchParams.set("next",next);
+ const sb=await createClient();
+ const result=await sb.auth.signInWithOAuth({provider,options:{redirectTo:callback.href,scopes:provider==="github"?"read:user user:email":"openid email profile",skipBrowserRedirect:true}});
+ if(result.error||!result.data.url)redirect(error("social-unavailable"));
+ const target=new URL(result.data.url);
+ if(target.origin!=="https://fuzwuotlbodlpkwcqygj.supabase.co"||target.pathname!=="/auth/v1/authorize"||target.searchParams.get("provider")!==provider||target.searchParams.get("code_challenge_method")?.toLowerCase()!=="s256"||!target.searchParams.get("code_challenge"))redirect(error("social-unavailable"));
+ const jar=await cookies();jar.set("buildmap_social_consent",provider+":"+Date.now(),{path:"/",maxAge:600,httpOnly:true,secure:true,sameSite:"lax"});
+ redirect(target.href);
 }

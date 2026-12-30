@@ -58,3 +58,21 @@ Deno.test("email OTP signup/recovery, resend limits and wrong codes use only aut
   assert.equal(calls.filter(x=>x.path==="/auth/v1/verify").length,3);assert.ok(calls.some(x=>x.path==="/auth/v1/verify"&&x.body.type==="recovery"));
  }finally{globalThis.fetch=old;if(previous===undefined)Deno.env.delete("BUILDMAP_APP_ORIGIN");else Deno.env.set("BUILDMAP_APP_ORIGIN",previous);}
 });
+Deno.test("social identity login admits only approved providers with PKCE and bounded redirect",async()=>{
+ const liveOrigin="https://buildmap-connected-preview.gycha0109.workers.dev",liveUrl="https://fuzwuotlbodlpkwcqygj.supabase.co";
+ const old=globalThis.fetch,previous=Deno.env.get("BUILDMAP_APP_ORIGIN");Deno.env.set("BUILDMAP_APP_ORIGIN",liveOrigin);
+ globalThis.fetch=async()=>{throw Error("No live service calls in this fixture");};
+ const h=makeAppEdgeHandler({url:liveUrl,publicKey,origin:liveOrigin,writeEnabled:true});
+ const call=(fields:Record<string,string>,site=liveOrigin)=>h(new Request(liveUrl+"/functions/v1/buildmap-app-qa/api/__migration-action/signInWithProviderAction",{method:"POST",headers:{Origin:site,apikey:publicKey,"Content-Type":"application/json"},body:JSON.stringify({fields})}));
+ try{
+  assert.equal((await call({provider:"github",acceptUseNotice:"on"},"https://foreign.invalid")).status,403);
+  const missing=await call({provider:"github"});assert.match((await missing.json()).redirect,/notice-required/);assert.equal(missing.headers.getSetCookie().length,0);
+  const disallowed=await call({provider:"claude",acceptUseNotice:"on"});assert.match((await disallowed.json()).redirect,/social-unavailable/);
+  for(const provider of ["github","google"]){
+    const r=await call({provider,acceptUseNotice:"on",next:"//foreign.invalid"});assert.equal(r.status,200);const data=await r.json(),u=new URL(data.redirect);
+    assert.equal(u.origin,liveUrl);assert.equal(u.pathname,"/auth/v1/authorize");assert.equal(u.searchParams.get("provider"),provider);assert.equal(u.searchParams.get("code_challenge_method")?.toLowerCase(),"s256");assert.ok(u.searchParams.get("code_challenge"));assert.equal(new URL(u.searchParams.get("redirect_to")!).origin,liveOrigin);assert.equal(new URL(u.searchParams.get("redirect_to")!).searchParams.has("next"),false);
+    assert.equal(u.searchParams.get("scopes"),provider==="github"?"read:user user:email":"openid email profile");
+    const cookies=r.headers.getSetCookie();assert.ok(cookies.some(x=>x.includes("-code-verifier=")&&x.includes("HttpOnly")&&x.includes("Secure")&&x.includes("SameSite=Lax")));assert.ok(cookies.some(x=>x.startsWith("buildmap_social_consent=")&&x.includes("Max-Age=600")));
+  }
+ }finally{globalThis.fetch=old;if(previous===undefined)Deno.env.delete("BUILDMAP_APP_ORIGIN");else Deno.env.set("BUILDMAP_APP_ORIGIN",previous);}
+});

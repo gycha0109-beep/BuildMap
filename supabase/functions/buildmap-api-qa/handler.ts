@@ -27,7 +27,7 @@ export function makeApiHandler(env:Env,deps:Dependencies={}){
  if(!env.publicKey.startsWith("sb_publishable_"))throw Error("Invalid Supabase publishable configuration");
  const authCookie="sb-"+new URL(sbUrl).hostname.split(".")[0]+"-auth-token";
  const hasAuthCookie=(name:string)=>name===authCookie||(name.startsWith(authCookie+".")&&/^\d{1,3}$/.test(name.slice(authCookie.length+1)));
- const isCookieAllowed=(name:string)=>hasAuthCookie(name)||name==="buildmap_figma_oauth_session"||name==="buildmap_github_oauth"||name===authCookie+"-code-verifier";
+ const isCookieAllowed=(name:string)=>hasAuthCookie(name)||name==="buildmap_figma_oauth_session"||name==="buildmap_github_oauth"||name==="buildmap_social_consent"||name===authCookie+"-code-verifier";
  return async (incoming:Request)=>{
   const url=new URL(incoming.url);
   if(incoming.method!=="GET"||incoming.headers.get("Origin")!==origin||incoming.headers.get("apikey")!==env.publicKey)return fail(403,"FORBIDDEN");

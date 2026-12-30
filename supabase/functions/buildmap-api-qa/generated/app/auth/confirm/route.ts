@@ -22,6 +22,11 @@ export async function GET(request: NextRequest) {
   const tokenHash = request.nextUrl.searchParams.get("token_hash");
   const type = request.nextUrl.searchParams.get("type") as EmailOtpType | null;
   const queryNext = safeNextPath(request.nextUrl.searchParams.get("next"));
+  const social=request.nextUrl.searchParams.get("social")==="1";
+  const consent=request.cookies.get("buildmap_social_consent")?.value??"";
+  const [provider,issued]=consent.split(":");
+  const validIntent=!!code&&["google","github"].includes(provider)&&Number.isFinite(Number(issued))&&Date.now()-Number(issued)>=0&&Date.now()-Number(issued)<=600000;
+  if(social&&!validIntent)return NextResponse.redirect(loginUrl(request,"social-cancelled",queryNext));
 
   if ((code&&tokenHash)||(!code&&(!tokenHash||!type))) {
     return NextResponse.redirect(loginUrl(request, "confirmation-failed", queryNext));
@@ -39,6 +44,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(loginUrl(request, "confirmation-failed", queryNext));
   }
 
+  if(social){
+    const user=currentUser.data.user;
+    if(!user.email||!user.email_confirmed_at||!user.identities?.some((identity:{provider:string})=>identity.provider===provider)){await supabase.auth.signOut();return NextResponse.redirect(loginUrl(request,"social-email-required",queryNext));}
+    // This is a notice acknowledgement, not a role or authorization claim.
+    if(!user.user_metadata?.buildmap_use_notice_version){const accepted=await supabase.auth.updateUser({data:{buildmap_use_notice_version:"2026-12-30"}});if(accepted.error){await supabase.auth.signOut();return NextResponse.redirect(loginUrl(request,"profile-bootstrap",queryNext));}}
+  }
   if(type==="recovery"||code&&request.nextUrl.searchParams.get("recovery")==="1") return NextResponse.redirect(new URL("/login?message=password-recovery",request.url));
 
   const metadataNext =
@@ -58,5 +69,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(loginUrl(request, "profile-bootstrap", next));
   }
 
-  return NextResponse.redirect(new URL(next ?? "/dashboard", request.url));
+  const response=NextResponse.redirect(new URL(next ?? "/dashboard", request.url));
+  if(social)response.cookies.delete("buildmap_social_consent");
+  return response;
 }

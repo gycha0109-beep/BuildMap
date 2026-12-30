@@ -197,6 +197,7 @@ const HYPOTHESIS={assumed:"가정",validating:"검증 중",partially_validated:"
 const FEEDBACK={new:"New",reviewing:"Reviewing",reflected:"Reflected",not_reflected:"Not reflected"};
 const slugOk=v=>typeof v==="string"&&/^[a-z0-9가-힣][a-z0-9가-힣_-]{0,200}$/i.test(v);
 const decodeSlug=v=>{try{const decoded=decodeURIComponent(v);return slugOk(decoded)?decoded:null}catch{return null}};
+const socialLoginProviders=[]; // release build supplies explicitly verified providers
 const safeExternal=v=>{try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password?u.href:null}catch{return null}};
 function providerUrl(provider,value){const raw=safeExternal(value);if(!raw)return null;const u=new URL(raw);const host=u.hostname.toLowerCase();if(provider==="github"&&host==="github.com"&&/^\/[^/]+\/[^/]+(?:\/.*)?$/.test(u.pathname))return raw;if(provider==="notion"&&(host==="notion.so"||host.endsWith(".notion.so")||host==="notion.site"||host.endsWith(".notion.site")))return raw;if(provider==="figma"&&(host==="figma.com"||host==="www.figma.com"))return raw;return null;}
 const publicHash=(page,slug)=>"#"+page+"/"+encodeURIComponent(slug);
@@ -241,6 +242,7 @@ function navigationTarget(raw){
  return pathname+q;
 }
 function providerRedirect(raw,action){
+ if(action==="signInWithProviderAction"){const u=safeExternal(raw);if(!u)return null;const p=new URL(u);return p.origin==="https://fuzwuotlbodlpkwcqygj.supabase.co"&&p.pathname==="/auth/v1/authorize"&&socialLoginProviders.includes(p.searchParams.get("provider"))&&p.searchParams.get("code_challenge_method")?.toLowerCase()==="s256"?u:null;}
  if(!/^begin(?:GitHub|Notion|Figma)ReadConnectionAction$/.test(action))return null;
  const u=safeExternal(raw);if(!u)return null;
  const parsed=new URL(u),hosts={beginGitHubReadConnectionAction:["github.com"],beginNotionReadConnectionAction:["api.notion.com","www.notion.so","notion.so"],beginFigmaReadConnectionAction:["www.figma.com","figma.com"]};
@@ -252,7 +254,7 @@ const formDrafts=new Map(),pendingRequests=new Map(),DRAFT_TTL=30*60*1000;
 const idempotentActions=new Set(["createProjectAction","createRoughNoteAction","submitExternalFeedbackAction","captureAndAssessAction","captureFromDashboardAction"]);
 let returnAfterLogin=null;
 function draftKey(form,action,route){
- if(["signInAction","signUpAction","signOutAction","verifyAuthEmailOtpAction","resendSignupOtpAction","requestPasswordRecoveryAction","completePasswordRecoveryAction"].includes(action))return null;
+ if(["signInAction","signUpAction","signOutAction","verifyAuthEmailOtpAction","resendSignupOtpAction","requestPasswordRecoveryAction","completePasswordRecoveryAction","signInWithProviderAction"].includes(action))return null;
  const source=[...form.querySelectorAll('input[type="hidden"]')].map(e=>[e.name,e.value]);
  return JSON.stringify([route?.page||"dashboard",route?.projectId||"",route?.publicSlug||"",action,source]);
 }
@@ -296,6 +298,7 @@ function formAction(action,route,children,labelText,extra={}){
    const selected=event.submitter?.dataset.action||action,fields={};
    if(selected==="signOutAction"){formDrafts.clear();pendingRequests.clear();returnAfterLogin=null;}
    for(const [name,value] of new FormData(form))if(typeof value==="string")fields[name]=value;
+   if(selected==="signInWithProviderAction")fields.provider=event.submitter?.dataset.provider||"";
    let operation=null;
    if(key&&idempotentActions.has(selected)){
     const signature=JSON.stringify(fields),previous=pendingRequests.get(key);
@@ -329,7 +332,7 @@ function formAction(action,route,children,labelText,extra={}){
  return form;
 }
 const miniForm=(action,r,values,title,secondary=true)=>formAction(action,r,Object.entries(values).map(([k,v])=>hidden(k,v)),title,{cls:"fast-inline-form",secondary});
-const loginStatus=(r)=>{const code=r.query?.get("error"),messages={"notice-required":"회원가입 시 개인정보 처리 및 서비스 이용 안내를 확인해 주세요.","missing-fields":"이메일과 비밀번호를 모두 입력해 주세요.","invalid-credentials":"로그인 정보를 확인해 주세요.","email-not-confirmed":"이메일 인증이 필요합니다. 받은 확인 메일에서 인증을 완료해 주세요.","email-rate-limit":"기본 메일 발송 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.","profile-bootstrap":"계정 프로필을 준비하지 못했습니다. 다시 시도해 주세요.","password-length":"비밀번호는 8자 이상이어야 합니다.","signup-failed":"회원가입을 완료하지 못했습니다.","confirmation-failed":"이메일 확인 링크가 유효하지 않거나 만료되었습니다.","otp-invalid":"인증번호가 올바르지 않거나 만료되었습니다. 받은 번호를 확인하거나 다시 요청해 주세요.","recovery-email-invalid":"이메일 주소를 확인해 주세요.","recovery-unavailable":"비밀번호 복구를 현재 이용할 수 없습니다.","recovery-password-invalid":"8자 이상 비밀번호와 확인 입력이 일치해야 합니다.","recovery-update-failed":"비밀번호를 변경하지 못했습니다. 다시 시도해 주세요."};return code&&Object.hasOwn(messages,code)?toast(messages[code]):r.query?.get("message")==="check-email"?toast("확인 이메일을 보냈습니다. 이메일 인증 후 다시 접속해 주세요.","success"):r.query?.get("message")==="recovery-requested"?toast("등록된 이메일이라면 복구 안내를 받을 수 있습니다.","success"):r.query?.get("message")==="password-updated"?toast("비밀번호가 변경되었습니다. 새 비밀번호로 로그인하세요.","success"):null;};
+const loginStatus=(r)=>{const code=r.query?.get("error"),messages={"social-unavailable":"간편 로그인을 시작하지 못했습니다. 이메일 로그인은 계속 이용할 수 있습니다.","social-cancelled":"간편 로그인 요청이 만료되었거나 취소되었습니다. 다시 시도해 주세요.","social-email-required":"확인된 이메일 주소가 있는 계정으로 로그인해 주세요.","notice-required":"회원가입 시 개인정보 처리 및 서비스 이용 안내를 확인해 주세요.","missing-fields":"이메일과 비밀번호를 모두 입력해 주세요.","invalid-credentials":"로그인 정보를 확인해 주세요.","email-not-confirmed":"이메일 인증이 필요합니다. 받은 확인 메일에서 인증을 완료해 주세요.","email-rate-limit":"기본 메일 발송 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.","profile-bootstrap":"계정 프로필을 준비하지 못했습니다. 다시 시도해 주세요.","password-length":"비밀번호는 8자 이상이어야 합니다.","signup-failed":"회원가입을 완료하지 못했습니다.","confirmation-failed":"이메일 확인 링크가 유효하지 않거나 만료되었습니다.","otp-invalid":"인증번호가 올바르지 않거나 만료되었습니다. 받은 번호를 확인하거나 다시 요청해 주세요.","recovery-email-invalid":"이메일 주소를 확인해 주세요.","recovery-unavailable":"비밀번호 복구를 현재 이용할 수 없습니다.","recovery-password-invalid":"8자 이상 비밀번호와 확인 입력이 일치해야 합니다.","recovery-update-failed":"비밀번호를 변경하지 못했습니다. 다시 시도해 주세요."};return code&&Object.hasOwn(messages,code)?toast(messages[code]):r.query?.get("message")==="check-email"?toast("확인 이메일을 보냈습니다. 이메일 인증 후 다시 접속해 주세요.","success"):r.query?.get("message")==="recovery-requested"?toast("등록된 이메일이라면 복구 안내를 받을 수 있습니다.","success"):r.query?.get("message")==="password-updated"?toast("비밀번호가 변경되었습니다. 새 비밀번호로 로그인하세요.","success"):null;};
 const optionalStatus=(route)=>route.query?.get("error")==="figma-public-connection-pending"?toast("Figma의 일반 사용자 공개 연결을 준비 중입니다. 이미 연결된 자료는 계속 열람할 수 있습니다."): route.query?.get("error")==="figma-rate-limited"?toast("Figma의 연결 요청 한도에 도달했습니다. 기존 연결은 그대로 유지됩니다. "+(/^[1-9][0-9]{0,8}$/.test(route.query.get("retryAfter")||"")?Math.ceil(Number(route.query.get("retryAfter"))/60)+"분 뒤에 다시 시도해 주세요.":"Figma가 허용하는 다음 요청 시점 이후 다시 시도해 주세요.")):route.query?.get("error")?toast("요청을 완료하지 못했습니다. 입력과 권한을 확인해 주세요."):route.query?.get("updated")||route.query?.get("message")?toast("요청을 처리했습니다.","success"):null;
 function workspace(data,r){
  const captures=list(data.captures),archived=list(data.archivedCaptures),hypotheses=list(data.hypotheses),problem=data.problem;
@@ -500,12 +503,17 @@ function publicFeedback(data,r){
  });
  return publicFrame(p,true,[r.query?.has("submitted")?toast("피드백을 제출했습니다. Builder가 검토하기 전까지 공개되지 않습니다.","success"):optionalStatus(r),cards.length?scout("sideStack",cards):scout("mapCard",scout("empty","현재 열려 있는 Feedback Request가 없습니다.")),button(publicHash("public",r.publicSlug),"Public Project Map으로 돌아가기",true)]);
 }
+function socialLoginForm(r,safeNext){
+ if(!socialLoginProviders.length)return null;
+ const buttons=socialLoginProviders.map(provider=>{const b=submit(provider==="google"?"Google로 계속하기":"GitHub로 계속하기",true);b.dataset.provider=provider;return b;});
+ return node("section","stack",node("p","eyebrow","간편 로그인"),formAction("signInWithProviderAction",r,[safeNext&&hidden("next",safeNext),checkbox("acceptUseNotice","새 계정 등록 시 개인정보 처리 및 서비스 이용 안내를 확인했습니다."),node("div","row",link("muted","/privacy.html","개인정보 처리 안내"),link("muted","/terms.html","서비스 이용 안내")),...buttons],null),node("p","muted","이메일과 기본 프로필만 사용합니다. GitHub 저장소 연동 권한은 요청하지 않습니다."));
+}
 function loginPage(r){
  const message=r.query?.get("message"),next=r.query?.get("next"),nextMatch=typeof next==="string"?next.match(/^\/p\/([^/]+)(\/feedback)?$/i):null,safeSlug=nextMatch?decodeSlug(nextMatch[1]):null,safeNext=safeSlug?"/p/"+encodeURIComponent(safeSlug)+(nextMatch[2]||""):"",scoutFlow=Boolean(safeNext);
  return node("main","public-shell",node("section","public-card narrow",link("public-brand","/",node("span","brand-mark","BM"),"BuildMap"),node("div","auth-title",node("p","eyebrow",scoutFlow?"Scout account":"Builder account"),node("h1","",scoutFlow?"피드백을 남기기 위해 로그인":"다시 판단 흐름으로 돌아가기"),node("p","",scoutFlow?"External Feedback은 로그인 사용자만 작성할 수 있으며 제출 내용은 먼저 Builder 내부 검토로 들어갑니다.":"로그인하거나 새 Builder 계정을 만드세요.")),loginStatus(r),returnAfterLogin?toast("로그인하면 이전 화면으로 돌아갑니다.","success"):null,
    message==="password-recovery"?formAction("completePasswordRecoveryAction",r,[field("password","새 비밀번호","",{type:"password",min:8,max:128,required:true,autocomplete:"new-password"}),field("confirmPassword","새 비밀번호 확인","",{type:"password",min:8,max:128,required:true,autocomplete:"new-password"})],"비밀번호 변경"):
    message==="check-email"||message==="recovery-requested"?node("div","stack",node("p","muted",message==="check-email"?"이메일에 받은 8자리 인증번호를 입력하세요.":"이메일에 받은 복구 인증번호를 입력하세요."),formAction("verifyAuthEmailOtpAction",r,[hidden("purpose",message==="check-email"?"signup":"recovery"),field("email","이메일","",{type:"email",required:true,autocomplete:"email"}),field("token","8자리 인증번호","",{max:8,min:8,required:true,autocomplete:"one-time-code"})],"인증하기"),message==="check-email"?expand("인증 메일 다시 보내기",formAction("resendSignupOtpAction",r,[field("email","이메일","",{type:"email",required:true,autocomplete:"email"})],"다시 보내기")):null,button("#login","로그인 화면으로",true)):
-   node("div","stack",formAction("signInAction",r,[safeNext&&hidden("next",safeNext),field("email","이메일","",{type:"email",required:true,autocomplete:"email"}),field("password","비밀번호","",{type:"password",min:8,required:true,autocomplete:"current-password"}),checkbox("acceptUseNotice","회원가입 시 개인정보 처리 및 서비스 이용 안내를 확인했습니다."),node("div","row",link("muted","/privacy.html","개인정보 처리 안내"),link("muted","/terms.html","서비스 이용 안내")),node("div","row",submit("로그인",false,"signInAction"),submit("회원가입",true,"signUpAction"))],null),expand("비밀번호를 잊으셨나요?",formAction("requestPasswordRecoveryAction",r,[field("email","이메일","",{type:"email",required:true,autocomplete:"email"})],"복구 메일 요청"))),node("p","muted","공개한 기록은 외부에서 볼 수 있습니다. 개인정보나 비밀정보는 입력하지 마세요. 계정·개인정보 문의는 로그인 후 Dashboard에서 제출할 수 있습니다.")));
+   node("div","stack",socialLoginForm(r,safeNext),formAction("signInAction",r,[safeNext&&hidden("next",safeNext),field("email","이메일","",{type:"email",required:true,autocomplete:"email"}),field("password","비밀번호","",{type:"password",min:8,required:true,autocomplete:"current-password"}),checkbox("acceptUseNotice","회원가입 시 개인정보 처리 및 서비스 이용 안내를 확인했습니다."),node("div","row",link("muted","/privacy.html","개인정보 처리 안내"),link("muted","/terms.html","서비스 이용 안내")),node("div","row",submit("로그인",false,"signInAction"),submit("회원가입",true,"signUpAction"))],null),expand("비밀번호를 잊으셨나요?",formAction("requestPasswordRecoveryAction",r,[field("email","이메일","",{type:"email",required:true,autocomplete:"email"})],"복구 메일 요청"))),node("p","muted","공개한 기록은 외부에서 볼 수 있습니다. 개인정보나 비밀정보는 입력하지 마세요. 계정·개인정보 문의는 로그인 후 Dashboard에서 제출할 수 있습니다.")));
 }
 
 let currentController;

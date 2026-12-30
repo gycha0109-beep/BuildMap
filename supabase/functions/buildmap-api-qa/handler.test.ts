@@ -211,3 +211,17 @@ Deno.test("all routes, OAuth PKCE, signed proof, ownership, capture, auth confir
   for(const [k,v] of previous){if(v===undefined)Deno.env.delete(k);else Deno.env.set(k,v);}
  }
 });
+Deno.test("social callback requires fresh consent and verified provider identity, retaining the same account profile",async()=>{
+ const env={url:"https://fixture.supabase.co",publicKey:"sb_publishable_fixture",origin:"https://fixture.example",authConfirmationEnabled:true};
+ let exchanges=0,metadataWrites=0,profileReads=0,signouts=0;let verifiedEmail=true,identity="github";
+ const userId="00000000-0000-4000-8000-000000000099";
+ const client={auth:{exchangeCodeForSession:async(code:string)=>{exchanges++;return {error:code==="fixture-code"?null:{message:"invalid"}}},getUser:async()=>({data:{user:{id:userId,email:"fixture@example.invalid",email_confirmed_at:verifiedEmail?"2026-12-30T00:00:00Z":null,identities:[{provider:identity}],user_metadata:{}}}}),updateUser:async()=>{metadataWrites++;return{error:null}},signOut:async()=>{signouts++;return{error:null}}},from:(table:string)=>{const chain={select:()=>chain,eq:(col:string,value:string)=>{if(table==="user_profiles"){assert.equal(col,"auth_user_id");assert.equal(value,userId)}return chain},maybeSingle:async()=>{profileReads++;return{data:{id:table==="user_profiles"?"fixture-profile":"fixture-builder"},error:null}}};return chain}} as unknown as Client;
+ const handler=makeApiHandler(env,{makeClient:()=>client});const call=(suffix:string,cookie="")=>handler(new Request(env.url+"/functions/v1/buildmap-api-qa/auth/confirm"+suffix,{headers:{Origin:env.origin,apikey:env.publicKey,Cookie:cookie}}));
+ const fresh=`buildmap_social_consent=github:${Date.now()}`;const expired=`buildmap_social_consent=github:${Date.now()-700000}`;
+ const missing=await call("?social=1&code=fixture-code");assert.match(missing.headers.get("Location")??"",/social-cancelled/);assert.equal(exchanges,0);
+ const stale=await call("?social=1&code=fixture-code",expired);assert.match(stale.headers.get("Location")??"",/social-cancelled/);assert.equal(exchanges,0);
+ const denied=await call("?social=1&code=wrong",fresh);assert.match(denied.headers.get("Location")??"",/confirmation-failed/);
+ const success=await call("?social=1&code=fixture-code&next=//foreign.invalid",fresh);assert.equal(success.status,303);assert.equal(success.headers.get("Location"),env.origin+"/dashboard");assert.equal(metadataWrites,1);assert.equal(profileReads,2);assert.ok(success.headers.getSetCookie().some(x=>x.startsWith("buildmap_social_consent=")&&x.includes("Max-Age=0")));
+ verifiedEmail=false;const noEmail=await call("?social=1&code=fixture-code",fresh);assert.match(noEmail.headers.get("Location")??"",/social-email-required/);assert.equal(signouts,1);assert.equal(profileReads,2);
+ verifiedEmail=true;identity="google";const wrongIdentity=await call("?social=1&code=fixture-code",fresh);assert.match(wrongIdentity.headers.get("Location")??"",/social-email-required/);assert.equal(signouts,2);
+});
