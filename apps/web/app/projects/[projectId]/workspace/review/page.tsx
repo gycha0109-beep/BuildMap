@@ -5,6 +5,7 @@ import { cardTypeLabels, workspaceErrors } from "@/lib/buildmap/presentation";
 import { createClient } from "@/lib/supabase/server";
 import { assessExistingCaptureAction } from "../../capture-actions";
 import {
+  createManualDecisionAction,
   finalizeAiCandidateAction,
   finalizePendingDecisionAction,
 } from "../../decision-actions";
@@ -48,7 +49,7 @@ export default async function ReviewQueuePage({
         .order("created_at", { ascending: false }),
       supabase
         .from("change_cards")
-        .select("id, card_type, title, work_status, importance, created_at")
+        .select("id, card_type, title, work_status, importance, created_at, rough_note_id, ai_draft_id")
         .eq("project_id", projectId)
         .is("archived_at", null)
         .order("created_at", { ascending: false }),
@@ -58,6 +59,7 @@ export default async function ReviewQueuePage({
   const error = typeof query.error === "string" ? workspaceErrors[query.error] : undefined;
 
   const assessCapture = assessExistingCaptureAction.bind(null, projectId);
+  const createManual = createManualDecisionAction.bind(null, projectId);
   const finalizeCandidate = finalizeAiCandidateAction.bind(null, projectId);
   const finalizePending = finalizePendingDecisionAction.bind(null, projectId);
   const roughNoteById = new Map((roughNotes.data ?? []).map((note) => [note.id, note]));
@@ -77,12 +79,19 @@ export default async function ReviewQueuePage({
     (note) => !note.converted_to_change_card_at && !activeDraftNoteIds.has(note.id),
   );
   const reviewDrafts = (aiDrafts.data ?? []).filter((draft) =>
-    ["generating", "generated", "editing"].includes(draft.status),
+    ["generating", "generated", "editing"].includes(draft.status) &&
+      (!draft.rough_note_id || !roughNoteById.get(draft.rough_note_id)?.converted_to_change_card_at),
   );
   const pendingDecisions = (changeCards.data ?? []).filter((card) =>
     ["draft", "editing"].includes(card.work_status),
   );
-  const totalQueue = eligibleNotes.length + reviewDrafts.length + pendingDecisions.length;
+  const manualNotes = (roughNotes.data ?? []).filter((note) =>
+    !note.converted_to_change_card_at && !(aiDrafts.data ?? []).some((draft) =>
+      draft.rough_note_id === note.id &&
+      ["generating", "generated", "editing", "converted_to_change_card"].includes(draft.status),
+    ),
+  );
+  const totalQueue = manualNotes.length + reviewDrafts.length + pendingDecisions.length;
 
   return (
     <div className="page-stack">
@@ -156,6 +165,44 @@ export default async function ReviewQueuePage({
               );
             })}
           </div>
+        </section>
+      ) : null}
+
+      {manualNotes.length > 0 ? (
+        <section className="surface-card">
+          <div className="section-head">
+            <div><p className="section-kicker">Manual Decision</p><h2>직접 판단 기록하기</h2>
+              <p className="section-help">AI 이용 한도가 끝났거나 보류된 기록도 직접 정리할 수 있습니다. 원문은 보존되고 확정 전에는 비공개 초안입니다.</p></div>
+            <Badge>{manualNotes.length}</Badge>
+          </div>
+          {manualNotes.map(note => (
+            <article className="record-card" key={note.id}>
+              <div className="record-card-body">
+                <Badge>직접 작성</Badge>
+                <p className="note-body">{note.body}</p>
+                <details>
+                  <summary>직접 Decision 초안 작성</summary>
+                  <form className="stack" action={createManual}>
+                    <input type="hidden" name="roughNoteId" value={note.id} />
+                    <div className="form-grid-2">
+                      <label className="field"><span>판단 유형</span><select name="suggestedType" defaultValue="decision_changed">{Object.entries(cardTypeLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+                      <label className="field"><span>제목</span><input name="suggestedTitle" maxLength={500} required /></label>
+                    </div>
+                    <label className="field"><span>요약</span><textarea name="structuredSummary" rows={4} maxLength={10000} required /></label>
+                    <div className="form-grid-2">
+                      {[["evidence","근거"],["decision","판단"],["changeContent","무엇이 바뀌었나"],["nextCheck","다음에 확인할 점"]].map(([name,label]) => <label className="field" key={name}><span>{label}</span><textarea name={name} maxLength={10000} rows={3} /></label>)}
+                    </div>
+                    <div className="form-grid-3">
+                      <label className="field"><span>문제 정의</span><select name="problemDefinitionId"><option value="">연결하지 않음</option>{(problemDefinitions.data ?? []).map(p => <option key={p.id} value={p.id}>{p.current_text.slice(0,80)}</option>)}</select></label>
+                      <label className="field"><span>가설</span><select name="hypothesisId"><option value="">연결하지 않음</option>{(hypotheses.data ?? []).map(h => <option key={h.id} value={h.id}>{h.statement.slice(0,80)}</option>)}</select></label>
+                      <label className="field"><span>중요도</span><select name="importance"><option value="normal">일반</option><option value="major_turning_point">주요 전환점</option></select></label>
+                    </div>
+                    <SubmitButton label="비공개 초안 저장" pendingLabel="저장 중…" />
+                  </form>
+                </details>
+              </div>
+            </article>
+          ))}
         </section>
       ) : null}
 
@@ -357,7 +404,7 @@ export default async function ReviewQueuePage({
                 <div className="row">
                   <div>
                     <div className="row" style={{ justifyContent: "flex-start" }}>
-                      <Badge tone="review">확정 대기</Badge>
+                      <Badge tone="review">{card.rough_note_id && !card.ai_draft_id ? "직접 작성 · 확정 대기" : "확정 대기"}</Badge>
                       <Badge>{cardTypeLabels[card.card_type] || card.card_type}</Badge>
                     </div>
                     <h3 style={{ margin: "12px 0 0" }}>{card.title}</h3>

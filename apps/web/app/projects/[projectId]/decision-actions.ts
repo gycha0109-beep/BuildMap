@@ -249,3 +249,34 @@ export async function finalizePendingDecisionAction(
 
   redirect(decisionsPath(projectId));
 }
+export async function createManualDecisionAction(projectId: string, formData: FormData) {
+  const roughNoteId = String(formData.get("roughNoteId") ?? "");
+  const cardType = String(formData.get("suggestedType") ?? "") as ChangeCardType;
+  const title = boundedText(formData, "suggestedTitle", 500);
+  const summary = boundedText(formData, "structuredSummary", 10000);
+  const evidence = boundedText(formData, "evidence", 10000);
+  const decision = boundedText(formData, "decision", 10000);
+  const changeContent = boundedText(formData, "changeContent", 10000);
+  const nextCheck = boundedText(formData, "nextCheck", 10000);
+  const problemId = String(formData.get("problemDefinitionId") ?? "");
+  const hypothesisId = String(formData.get("hypothesisId") ?? "");
+  const importance = String(formData.get("importance") ?? "normal");
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuid.test(roughNoteId) || (problemId && !uuid.test(problemId)) ||
+      (hypothesisId && !uuid.test(hypothesisId)) || !changeCardTypes.has(cardType) ||
+      !title || !summary || evidence === null || decision === null ||
+      changeContent === null || nextCheck === null || !importanceValues.has(importance)) {
+    redirect(reviewPath(projectId, "invalid-decision-candidate"));
+  }
+  const { supabase } = await ownedProjectContext(projectId);
+  const result = await supabase.rpc("create_manual_change_card", {
+    p_project_id: projectId, p_rough_note_id: roughNoteId, p_card_type: cardType,
+    p_title: title, p_structured_summary: summary, p_evidence: evidence,
+    p_decision: decision, p_change_content: changeContent, p_next_check: nextCheck,
+    p_linked_problem_definition_id: problemId || null,
+    p_linked_hypothesis_id: hypothesisId || null, p_importance: importance,
+  });
+  if (result.error || !result.data) redirect(reviewPath(projectId, "manual-decision-save"));
+  revalidateProjectSurfaces(projectId);
+  redirect(reviewPath(projectId));
+}

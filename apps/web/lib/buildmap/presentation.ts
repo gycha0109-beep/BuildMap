@@ -62,6 +62,7 @@ export const workspaceErrors: Record<string, string> = {
   "decision-candidate-unavailable": "이 판단 후보는 더 이상 기록 가능한 상태가 아닙니다.",
   "decision-finalize-convert": "판단 후보를 Decision 기록으로 전환하지 못했습니다. 다시 시도해 주세요.",
   "decision-finalize-approve": "Decision 기록은 생성됐지만 최종 확정을 완료하지 못했습니다. 아래 복구 항목에서 다시 확정할 수 있습니다.",
+  "manual-decision-save": "직접 작성한 Decision 초안을 저장하지 못했습니다. 원문은 보존되어 있으니 검토 상태를 확인해 주세요.",
   "invalid-pending-decision": "확정을 마무리할 Decision 기록 상태를 확인해 주세요.",
 };
 
