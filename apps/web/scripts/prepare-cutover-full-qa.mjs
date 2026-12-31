@@ -1,6 +1,8 @@
 import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
 const release=process.argv.includes("--release");
 const communityRelease=release&&process.argv.includes("--community-release");
+const discussionRelease=release&&process.argv.includes("--discussion-release");
+const mediaRelease=communityRelease&&process.argv.includes("--media-release");
 const communityReview=process.argv.includes("--community-review")||communityRelease;
 if(process.argv.includes("--community-review")&&release)throw new Error("Community review cannot use live release flag");
 const providers=(process.argv.find(a=>a.startsWith("--social="))??(release?"--social=google,github":"--social=")).slice(9).split(",").filter(Boolean);assert.ok(providers.every(p=>["google","github"].includes(p))&&new Set(providers).size===providers.length);
@@ -9,6 +11,7 @@ const out=path.resolve('.cloudflare/cutover-full-qa');const assets=path.join(out
 const config=JSON.parse(fs.readFileSync(path.join(source,'wrangler.json'),'utf8'));
 assert.equal(config.name,'buildmap-connected-preview');assert.equal(config.vars.BUILDMAP_APP_ORIGIN,'https://buildmap-connected-preview.gycha0109.workers.dev');
 fs.mkdirSync(assets,{recursive:true});for(const name of ['index.html','fast.html','__buildmap-static-home.css','__buildmap-fast.css','_headers'])fs.copyFileSync(path.join(source,'assets',name),path.join(assets,name));
+fs.copyFileSync("scripts/fast-shell-expanded/index.html",path.join(assets,"fast.html"));
 for(const f of fs.readdirSync("public").filter(x=>x.startsWith("__buildmap-brand-")))fs.copyFileSync(path.join("public",f),path.join(assets,f));
 fs.copyFileSync(path.resolve('scripts/fast-shell-expanded/styles.css'),path.join(assets,'__buildmap-fast.css'));
 let js=fs.readFileSync('scripts/fast-shell-expanded/app.js','utf8').replace('const socialLoginProviders=[];',`const socialLoginProviders=${JSON.stringify(providers)};`);
@@ -35,6 +38,9 @@ const homePath=path.join(assets,'index.html');
 let home=fs.readFileSync(homePath,'utf8').replace('AI Review','Review').replace('프로젝트에서 있었던 일을 편하게 남기면 BuildMap이 의미 있는 판단 후보만 골라 구조화하고, Builder가 공식 Decision으로 확정합니다.','프로젝트에서 있었던 일을 편하게 남기고, 중요한 판단을 직접 정리해 공식 Decision으로 확정합니다.');
 if(!home.includes('href="/privacy.html"')) home=home.replace("</div></section></main>","<p><a href=\"/privacy.html\">개인정보 처리 안내</a> · <a href=\"/terms.html\">서비스 이용 안내</a></p></div></section></main>");
 if(communityRelease&&!home.includes('href="/community"'))home=home.replace('첫 Capture 남기기</a>','첫 Capture 남기기</a> <a class="button secondary" href="/community">개발 커뮤니티 둘러보기</a>');
+const brandMeta='<link rel="icon" type="image/svg+xml" href="/__buildmap-brand-icon.svg"><link rel="icon" type="image/png" sizes="32x32" href="/__buildmap-brand-favicon-32.png"><meta property="og:title" content="BuildMap"><meta property="og:image" content="'+config.vars.BUILDMAP_APP_ORIGIN+'/__buildmap-brand-og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">';
+home=home.replace('<span class="brand-mark">BM</span>','<span class="brand-mark" aria-hidden="true"></span>').replace('</head>',brandMeta+'</head>');
+fs.appendFileSync(path.join(assets,"__buildmap-static-home.css"),'\n.brand-mark{background:url("/__buildmap-brand-mark.svg") center/contain no-repeat!important;color:transparent!important}\n');
 fs.writeFileSync(homePath,home);
 if(release){
  const fastPath=path.join(assets,'fast.html');
@@ -49,6 +55,20 @@ if(communityReview){
  config.vars.BUILDMAP_COMMUNITY_ENABLED='1';
 }else{delete config.vars.BUILDMAP_COMMUNITY_ENABLED;for(const filename of ['community.html','__buildmap-community.js','__buildmap-community.css']){const p=path.join(assets,filename);if(fs.existsSync(p))fs.unlinkSync(p);}}
 if(communityRelease){const headersPath=path.join(assets,"_headers");const old=fs.readFileSync(headersPath,"utf8");fs.writeFileSync(headersPath,old+"\n/community\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'\n  Referrer-Policy: no-referrer\n/community.html\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'\n  Referrer-Policy: no-referrer\n");}
+if(discussionRelease){assert.ok(js.includes('const discussionReviewEnabled=false;'));js=js.replace('const discussionReviewEnabled=false;','const discussionReviewEnabled=true;');config.vars.BUILDMAP_DISCUSSION_ENABLED='1';}
+if(mediaRelease){config.vars.BUILDMAP_COMMUNITY_MEDIA_ENABLED='1';}
+for(const page of ['fast.html','community.html','privacy.html','terms.html']){
+ const p=path.join(assets,page);if(fs.existsSync(p))fs.writeFileSync(p,fs.readFileSync(p,'utf8').replaceAll('content="/__buildmap-brand-og.png"','content="'+config.vars.BUILDMAP_APP_ORIGIN+'/__buildmap-brand-og.png"'));
+}
+if(communityRelease){
+ const crypto=await import('node:crypto');
+ const communityPath=path.join(assets,'community.html');
+ const communityJs=fs.readFileSync(path.join(assets,'__buildmap-community.js'));
+ const fingerprint=crypto.createHash('sha256').update(communityJs).digest('hex').slice(0,12);
+ const file='__buildmap-community-'+fingerprint+'.js';
+ fs.writeFileSync(path.join(assets,file),communityJs);
+ fs.writeFileSync(communityPath,fs.readFileSync(communityPath,'utf8').replace('/__buildmap-community.js','/'+file));
+}
 fs.writeFileSync(path.join(assets,'__buildmap-fast.js'),js);
 if(release){
  const fingerprint=(await import('node:crypto')).createHash('sha256').update(js).digest('hex').slice(0,12);

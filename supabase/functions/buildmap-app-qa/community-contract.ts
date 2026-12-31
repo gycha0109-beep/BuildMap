@@ -2,7 +2,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type Fields=Record<string,unknown>;
 export type Call={rpc:string,args:Fields,mutation?:boolean};
 export class InputError extends Error{}
-const input=()=>{throw new InputError("INVALID_INPUT")};
+function input():never{throw new InputError("INVALID_INPUT");}
 const validId=(v:unknown,optional=false)=>v==null&&optional?null:typeof v==="string"&&uuid.test(v)?v:input();
 const str=(v:unknown,n:number,optional=false)=>v==null&&optional?null:typeof v==="string"&&v.trim().length<=n?v.trim():input();
 const bool=(v:unknown)=>typeof v==="boolean"?v:input();

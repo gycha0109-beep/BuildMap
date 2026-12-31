@@ -14,7 +14,7 @@ export function makeCommunityHandler(env:RuntimeEnv){
   if(!u.pathname.startsWith(prefix+"/")||u.search.length>2048)return finish(404,{error:"NOT_FOUND"});
   let call:Call;try{
    const route=u.pathname.slice(prefix.length+1);
-   if(request.method==="POST"){if(u.search)input();call=mutation(route,await readBody(request,env.communityMediaEnabled&&["publish-update","edit-update"].includes(route)?MEDIA_BODY_LIMIT:16384),env.communityMediaEnabled)}else{call=readCall(route,u.searchParams,env.communityMediaEnabled)}
+   if(request.method==="POST"){if(u.search)throw new InputError("INVALID_INPUT");call=mutation(route,await readBody(request,env.communityMediaEnabled&&["publish-update","edit-update"].includes(route)?MEDIA_BODY_LIMIT:16384),env.communityMediaEnabled)}else{call=readCall(route,u.searchParams,env.communityMediaEnabled)}
   }catch(e){return finish(e instanceof InputError&&e.message==="NOT_FOUND"?404:400,{error:e instanceof InputError?e.message:"INVALID_INPUT"})}
   return runWithContext(request,env,async ctx=>{
    const done=(s:number,d:unknown)=>finish(s,d,ctx.headers.getSetCookie());
