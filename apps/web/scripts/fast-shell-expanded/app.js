@@ -115,7 +115,7 @@ function dashboard(data) {
     optionalStatus({query:parseRoute()?.query}),
     node("section","simple-focus",node("div","",node("p","simple-kicker","다음 할 일"),node("h2","",!latest?"첫 프로젝트를 시작해 보세요.":pending?pending+"개의 기록을 정리할 차례입니다.":"이어서 진행할 프로젝트를 선택하세요."),node("p","",!latest?"프로젝트 이름만 정하면 시작할 수 있습니다.":pending?"각 프로젝트의 검토하기에서 확인할 기록을 마무리할 수 있습니다.":"최근 프로젝트의 진행과 다음 확인 내용을 한눈에 볼 수 있습니다.")),button(routeHref(latest&&!pending?"project":"projects",latest&&!pending?latest.id:undefined),latest&&!pending?latest.title+" 열기":!latest?"프로젝트 만들기":"프로젝트 확인",false)),
     node("section","simple-section",node("div","simple-section-head",node("h2","","내 프로젝트"),node("span","muted",projects.length+"개")),projectRows),
-    capture,
+    discussionReviewEnabled&&discussionDiscovery(data),capture,
     node("section","simple-section",node("div","simple-section-head",node("h2","","최근 결정"),node("span","muted","전체 "+count(data.approvedCount)+"개")),recent.length?node("ul","simple-history",recent.map(d=>node("li","",link("",routeHref("decisions",d.project_id),node("strong","",d.title),node("span","muted",projects.find(p=>p.id===d.project_id)?.title||"프로젝트")),node("time","",date(d.approved_at))))):empty("아직 결정 기록이 없습니다.","진행하며 중요한 결정을 남겨 보세요.")),
     expand("계정 및 문의",accountServices(data)));
 }
@@ -137,8 +137,8 @@ function firstDecisionActivation(project,activation){
  section.setAttribute("aria-label","첫 Decision 진행 상태");return section;
 }
 function projectHeader(project,route,activation) {
-  const tabs=[["한눈에 보기","project"],["기록하기","workspace"],["검토하기","review"],["결정 기록","decisions"],["근거 자료","evidence"],["피드백","feedback"],["피드백 결과","outcomes"],["외부 연결","integrations"]].map(([title,page])=>[title,routeHref(page,project.id),page]);
-  const links=tabs.map(([title,href,page])=>navLink("",title,href,page===route.page,"project-tab"));const extra=node("details","simple-more-tabs",node("summary","","더보기"),node("div","simple-more-menu",links.slice(4)));if(tabs.slice(4).some(t=>t[2]===route.page))extra.open=true;const nav=node("nav","project-tabs simple-tabs",links.slice(0,4),extra);
+  const tabs=[["한눈에 보기","project"],["기록하기","workspace"],["검토하기","review"],["결정 기록","decisions"],...(discussionReviewEnabled?[["논의","discussion"]]:[]),["근거 자료","evidence"],["피드백","feedback"],["피드백 결과","outcomes"],["외부 연결","integrations"]].map(([title,page])=>[title,routeHref(page,project.id),page]);
+  const links=tabs.map(([title,href,page])=>navLink("",title,href,page===route.page,"project-tab"));const extra=node("details","simple-more-tabs",node("summary","","더보기"),node("div","simple-more-menu",links.slice(discussionReviewEnabled?5:4)));if(tabs.slice(discussionReviewEnabled?5:4).some(t=>t[2]===route.page))extra.open=true;const nav=node("nav","project-tabs simple-tabs",links.slice(0,discussionReviewEnabled?5:4),extra);
   nav.setAttribute("aria-label","Project sections");
   const publicHref=project.visibility_status==="public"&&typeof project.public_slug==="string"&&slugOk(project.public_slug)?"/p/"+encodeURIComponent(project.public_slug):null;
   return [node("header","project-header",node("div","",node("p","eyebrow","내 프로젝트"),node("h1","",project.title),node("p","project-description",text(project.one_line_description)||"설명 없음"),node("div","project-meta",badge(label(lifecycleLabels,project.lifecycle_status),"primary"),badge(label(visibilityLabels,project.visibility_status)))),
@@ -177,11 +177,81 @@ function overview(data,route) {
   return node("div","page-stack simple-workspace",
     projectHeader(project,route,null),optionalStatus(route),
     node("section","simple-focus",node("div","",node("p","simple-kicker","다음 할 일"),node("h2","",pending?pending+"개의 기록 정리하기":next?"다음 확인할 내용":"오늘 작업을 기록하세요."),node("p","",pending?"정리할 초안을 확인하고 결정 기록으로 마무리하세요.":next||"새로 작업한 내용이나 발견한 문제를 기록해 두세요.")),button(routeHref(pending?"review":"workspace",project.id),pending?"검토하기":"기록하기")),
-    node("section","simple-section",node("div","simple-section-head",node("h2","","현재 진행"),badge(label(lifecycleLabels,project.lifecycle_status),"primary")),node("p","simple-current",current||"아직 확정한 진행 방향이 없습니다."),latest&&node("div","simple-project-recent",node("strong","","최근 결정 · "+text(latest.title)),node("span","muted",date(latest.approved_at))),node("div","simple-actions",button(routeHref("workspace",project.id),"작업 기록",true),button(routeHref("decisions",project.id),"결정 기록",true))),
+    node("section","simple-section",node("div","simple-section-head",node("h2","","현재 진행"),badge(label(lifecycleLabels,project.lifecycle_status),"primary")),node("p","simple-current",current||"아직 확정한 진행 방향이 없습니다."),latest&&node("div","simple-project-recent",node("strong","","최근 결정 · "+text(latest.title)),node("span","muted",date(latest.approved_at))),node("div","simple-actions",button(routeHref("workspace",project.id),"작업 기록",true),button(routeHref("decisions",project.id),"결정 기록",true),discussionReviewEnabled&&button(routeHref("discussion",project.id),"함께 논의",true))),
     node("section","simple-section",node("div","simple-section-head",node("h2","","진행 기록"),button(routeHref("decisions",project.id),"전체 보기",true)),history),
     expand("상세 정보 · 근거와 주요 전환점",latest?decisionCard(latest):null,points.length?pointList(points):null,data.problem?node("div","detail-block",node("strong","","현재 해결할 문제"),node("p","detail-value",data.problem.current_text)):null,button(routeHref("evidence",project.id),"근거 자료",true)),
     expand("프로젝트 설정",formAction("updateProjectDetailsAction",route,[field("title","프로젝트 이름",project.title,{max:120,required:true}),field("description","한 줄 설명",project.one_line_description,{rows:3,max:280}),selectField("lifecycleStatus","진행 상태",Object.entries(lifecycleLabels).filter(([k])=>["idea","building","testing","beta","operating","paused","ended"].includes(k)),project.lifecycle_status)],"저장"),
       button(routeHref("decisions",project.id),"공개 범위 설정",true),confirmArchive("archiveProjectAction",route,{},"프로젝트 보관","프로젝트가 비공개로 전환됩니다. 목록에서 다시 복원할 수 있습니다.")));
+}
+
+const discussionKinds=Object.freeze({question:"질문",task:"할 일",feedback:"피드백"});
+const discussionStatuses=Object.freeze({open:"진행 중",resolved:"해결됨"});
+const discussionRoles=Object.freeze({owner:"프로젝트 소유자",reader:"열람",contributor:"작성 및 참여",pending:"초대 대기"});
+const discussionMemberships=Object.freeze({pending:"응답 대기",active:"참여 중",declined:"초대 거절",revoked:"참여 종료"});
+const discussionKindOptions=Object.entries(discussionKinds),discussionStatusOptions=Object.entries(discussionStatuses);
+const discussionMemberPanelOpen=new Set();
+function discussionConfirm(copy){const box=node("input","");box.type="checkbox";box.required=true;return node("label","row fast-checkbox",box,node("span","",copy));}
+function discussionDiscovery(data){
+ const rows=list(data.discussionProjects).map(p=>({...p,id:id(p.project_id)||id(p.id)})).filter(p=>p.id&&["active","pending"].includes(p.status)&&p.role!=="owner");
+ if(!rows.length)return null;
+ return node("section","simple-section discussion-discovery",node("div","simple-section-head",node("h2","","함께하는 프로젝트"),muted(rows.length+"개")),node("ul","simple-history",rows.map(p=>node("li","",link("",routeHref("discussion",p.id),node("strong","",p.title),muted(p.status==="pending"?"새 초대 · 참여 범위 확인":p.archived?"보관된 논의":label(discussionRoles,p.role))),badge(p.status==="pending"?"초대 확인":"논의 열기",p.status==="pending"?"primary":"neutral")))));
+}
+function discussionMemberShell(data,content){
+ // Never emit links to owner-only project routes for a discussion member or invitee.
+ const name=text(data.builderName)||"참여자";
+ return node("div","app-shell",node("aside","sidebar",link("brand","#dashboard",node("span","brand-mark","BM"),"BuildMap"),node("nav","nav-group",navLink("⌂","내 작업","#dashboard"),navLink("▤","전체 프로젝트","#projects")),node("div","sidebar-footer",node("div","builder-chip",node("span","builder-avatar",Array.from(name)[0]||"B"),node("div","builder-copy",node("strong","",name),node("small","","논의 참여자"))),miniForm("signOutAction",{},{},"로그아웃",true))),node("main","app-main",node("div","app-content",content)));
+}
+function discussion(data,route){
+ const d=data.discussion&&typeof data.discussion==="object"?data.discussion:null;
+ if(!d)return statusView("논의를 불러올 수 없습니다.","참여할 권한이 있는 프로젝트인지 확인해 주세요.",button("#dashboard","내 작업으로",true));
+ const project=data.project,owner=d.role==="owner",manage=owner&&d.canManage===true,write=d.canWrite===true&&(owner||d.role==="contributor"),archived=d.archived===true||project.archived===true||Boolean(project.archived_at),members=list(d.members).filter(m=>id(m.builder_id)),threads=list(d.threads).filter(t=>id(t.id)&&Object.hasOwn(discussionStatuses,t.status)),invitation=d.invitation;
+ const roleText=label(discussionRoles,d.role),viewerId=id(d.viewerId)||id(d.builderId);route={...route,discussionViewer:viewerId};
+ const memberHeader=node("header","project-header",node("div","",node("p","eyebrow","함께하는 프로젝트"),node("h1","",project.title),node("p","project-description","이 프로젝트에서 초대받은 논의만 확인할 수 있습니다."),node("div","project-meta",badge(roleText,"primary"),archived&&badge("보관된 논의"))),button("#dashboard","내 작업으로",true));
+ const header=owner?projectHeader(project,route,null):memberHeader;
+ if(invitation?.status==="pending"||d.role==="pending"){
+  const inviteRole=label(discussionRoles,invitation?.role||"reader");
+  return node("div","page-stack simple-workspace discussion-page",memberHeader,optionalStatus(route),
+   node("section","simple-focus",node("div","",node("p","simple-kicker","참여 여부 확인"),node("h2","","프로젝트 논의에 초대받았습니다."),node("p","","초대된 권한: "+inviteRole+". 수락하면 이 프로젝트의 기존 논의와 앞으로 작성될 논의를 확인할 수 있습니다. 개인 기록, 결정 원문, 외부 연결 또는 운영 코드는 공유되지 않습니다."))),
+   node("section","simple-section",node("div","simple-section-head",node("h2","","초대에 응답하기")),node("div","discussion-inline-actions",miniForm("discussionRespondAction",route,{accept:"true"},"참여 수락",false),formAction("discussionRespondAction",route,[hidden("accept","false")],"참여하지 않기",{secondary:true,cls:"fast-inline-form",returnToDashboard:true}))));
+ }
+ if(!["owner","reader","contributor"].includes(d.role))return statusView("논의에 접근할 수 없습니다.","초대를 수락했는지 확인해 주세요.",button("#dashboard","내 작업으로",true));
+ const assignmentOptions=[["","담당자 미지정"],...members.filter(m=>m.status==="active"||m.role==="owner").map(m=>[m.builder_id,m.display_name||"참여자"])];
+ const referenceChoices=(key,title)=>[["","연결하지 않음"],...list(d.references?.[key]).filter(x=>id(x.id)).map(x=>[x.id,text(x.title)||title])];
+ const chosenThread=id(route.query?.get("thread"));
+ const chosenReference=(key,ref)=>list(d.references?.[key]).find(x=>x.id===ref);
+ const openThreads=threads.filter(t=>t.status==="open"),resolvedThreads=threads.filter(t=>t.status==="resolved");
+ const candidates=list(d.inviteCandidates).filter(c=>id(c.builder_id)&&!members.some(m=>m.builder_id===c.builder_id&&["active","pending"].includes(m.status)));
+ const membership=members.length?node("ul","discussion-members",members.map(m=>node("li","",node("div","",node("strong","",m.display_name||"참여자"),meta(label(discussionRoles,m.role),label(discussionMemberships,m.status))),owner&&m.role!=="owner"&&["active","pending"].includes(m.status)?expand(m.status==="pending"?"초대 취소":"참여 종료",formAction("discussionRevokeAction",route,[hidden("builderId",m.builder_id),discussionConfirm("이 사용자는 이전·이후 논의에 더 이상 접근할 수 없습니다. 작성된 논의와 댓글은 팀의 기록으로 남습니다.")],m.status==="pending"?"초대 취소 확인":"참여 종료 확인",{secondary:true})):null))):empty("함께하는 사람이 아직 없습니다.","협업 제안을 수락한 사람에게 논의 참여를 초대할 수 있습니다.");
+ const invitationForm=manage&&candidates.length?formAction("discussionInviteAction",route,[selectField("builderId","참여할 사람",candidates.map(c=>[c.builder_id,c.display_name||"참여 후보"])),selectField("role","허용 범위",[["reader","열람만"],["contributor","열람 및 논의 작성"]],"reader"),node("p","muted","수락할 때까지 논의 내용은 보이지 않습니다. 수락 후에도 개인 기록·결정·외부 연동 정보에는 접근할 수 없습니다.")],"논의 초대 보내기"):manage?node("p","muted","초대할 사람은 커뮤니티에서 서로 수락한 협업 제안이 있는 사람입니다."):null;
+ const newForm=write&&!archived?expand("＋ 새 논의 열기",formAction("discussionCreateAction",route,[field("title","제목","",{max:160,required:true,placeholder:"예: 첫 사용자의 가입 흐름 점검"}),selectField("kind","종류",discussionKindOptions,"question"),field("body","논의할 내용","",{rows:4,max:4000,required:true,placeholder:"함께 결정하거나 확인하고 싶은 내용을 적으세요."}),manage?selectField("assigneeId","담당자",assignmentOptions,""):viewerId?selectField("assigneeId","담당자",[["","담당자 미지정"],[viewerId,"나에게 맡기기"]],""):hidden("assigneeId",""),owner?expand("개인 기록 또는 결정 연결 · 나만 열람",node("div","form-grid-2",selectField("decisionId","결정 기록",referenceChoices("decisions","결정"),""),selectField("noteId","개인 기록",referenceChoices("notes","기록"),"")),node("p","muted","이 연결의 제목, 원문, 주소는 다른 참여자에게 공개되지 않습니다.")):null],"논의 등록")):null;
+ const commentForm=(thread,parent)=>formAction("discussionCommentAction",route,[hidden("threadId",thread.id),hidden("parentId",parent||""),field("body",parent?"답글":"의견 남기기","",{rows:3,max:2000,required:true,placeholder:"무엇을 확인했는지, 어떤 의견인지 기록하세요."})],parent?"답글 등록":"댓글 등록",{secondary:Boolean(parent)});
+ function commentView(c,t,depth,seen){
+  if(!id(c.id)||seen.has(c.id))return null;seen.add(c.id);
+  const kids=list(t.comments).filter(x=>x.parent_id===c.id);
+  const item=node("li","discussion-comment",node("div","discussion-comment-head",node("strong","",c.author_name||"참여자"),muted(date(c.created_at))),node("p","discussion-copy",c.body));
+  if(t.canComment===true&&write&&!archived&&t.status==="open"&&depth<3)item.append(expand("답글 달기",commentForm(t,c.id)));
+  if(kids.length&&depth<3)item.append(node("ul","discussion-replies",kids.map(k=>commentView(k,t,depth+1,seen))));
+  return item;
+ }
+ function threadView(t){
+  const comments=list(t.comments),seen=new Set(),roots=comments.filter(c=>!id(c.parent_id)||!comments.some(x=>x.id===c.parent_id));
+  const detail=node("details","discussion-thread"),summary=node("summary","discussion-thread-summary",node("div","discussion-thread-title",node("div","discussion-thread-badges",badge(label(discussionKinds,t.kind)),badge(label(discussionStatuses,t.status),t.status==="resolved"?"success":"primary")),node("h3","",t.title),meta(t.author_name||"참여자",date(t.created_at))),node("div","discussion-thread-meta",node("span","",t.assignee_name?"담당 · "+t.assignee_name:"담당자 미지정"),node("span","","댓글 "+comments.length+"개"),node("span","discussion-chevron","›")));
+  detail.id="thread-"+t.id;detail.open=chosenThread===t.id;detail.append(summary);
+  const ownerLinks=owner&&(id(t.decision_id)||id(t.note_id))?node("div","discussion-reference",node("strong","","나만 보는 연결 기록"),id(t.decision_id)&&button(routeHref("decisions",project.id)+"?decision="+encodeURIComponent(t.decision_id),chosenReference("decisions",t.decision_id)?.title||"연결된 결정 보기",true),id(t.note_id)&&button(routeHref("workspace",project.id)+"?note="+encodeURIComponent(t.note_id),chosenReference("notes",t.note_id)?.title||"연결된 기록 보기",true)):null;
+  const statusControls=!archived&&write&&(t.canManageStatus===true||t.canAssign===true)?expand("담당자 및 상태 변경",formAction("discussionStatusAction",route,[hidden("threadId",t.id),node("div","form-grid-2",t.canManageStatus===true?selectField("status","상태",discussionStatusOptions,t.status):hidden("status",t.status),t.canAssign===true?selectField("assigneeId","담당자",assignmentOptions,id(t.assignee_id)||""):hidden("assigneeId",id(t.assignee_id)||""))],"변경 저장",{secondary:true})):null;
+  const replyList=node("ul","discussion-comments",roots.map(c=>commentView(c,t,0,seen)));
+  for(const c of comments)if(!seen.has(c.id))replyList.append(commentView(c,t,3,seen)||document.createTextNode(""));
+  detail.append(node("div","discussion-thread-body",node("p","discussion-copy",t.body),ownerLinks,statusControls,node("div","discussion-divider"),node("h4","","의견·답글"),comments.length?replyList:node("p","muted","아직 의견이 없습니다."),t.canComment===true&&write&&!archived&&t.status==="open"?commentForm(t,null):t.status==="resolved"?node("p","muted","해결된 논의입니다. 의견과 결정의 이력은 계속 남습니다."):null));
+  detail.addEventListener("toggle",()=>{if(!detail.isConnected)return;const u=new URL(location.href),base=routeHref("discussion",project.id),hash=base+"?thread="+encodeURIComponent(t.id);if(!detail.open){if(location.hash===hash)history.replaceState(history.state,"",u.pathname+u.search+base);return;}for(const other of document.querySelectorAll(".discussion-thread[open]"))if(other!==detail)other.open=false;if(location.hash!==hash)history.replaceState(history.state,"",u.pathname+u.search+hash);});
+  return detail;
+ }
+ const activeSection=node("section","simple-section discussion-section",node("div","simple-section-head",node("h2","","진행 중인 논의"),muted(openThreads.length+"개")),openThreads.length?node("div","discussion-thread-list",openThreads.map(threadView)):empty("열려 있는 논의가 없습니다.","질문, 할 일, 피드백처럼 주제를 하나씩 나누어 논의할 수 있습니다."));
+ const resolvedSection=node("section","simple-section discussion-section",node("div","simple-section-head",node("h2","","해결된 논의"),muted(resolvedThreads.length+"개")),resolvedThreads.length?node("div","discussion-thread-list",resolvedThreads.map(threadView)):node("p","muted","해결된 주제는 이곳으로 이동하며 기록과 의견이 유지됩니다."));
+ const memberPanel=expand("함께하는 사람 · "+members.filter(m=>m.status==="active"||m.role==="owner").length+"명",membership,invitationForm);
+ const memberPanelKey=project.id+":"+(viewerId||d.role);memberPanel.open=discussionMemberPanelOpen.has(memberPanelKey);memberPanel.addEventListener("toggle",()=>{if(!memberPanel.isConnected)return;if(memberPanel.open)discussionMemberPanelOpen.add(memberPanelKey);else discussionMemberPanelOpen.delete(memberPanelKey);});
+ return node("div","page-stack simple-workspace discussion-page",header,optionalStatus(route),
+  node("section","simple-focus discussion-intro",node("div","",node("p","simple-kicker","프로젝트 구성원만 볼 수 있는 공간"),node("h2","","함께 논의"),node("p","",archived?"보관된 프로젝트입니다. 기존 논의 이력은 열람할 수 있지만 새 작성과 수정은 잠겨 있습니다.":"주제마다 질문과 할 일, 피드백을 기록하고 결론을 남깁니다. 개인 작업공간의 원문이나 외부 자료는 공유하지 않습니다.")),badge(archived?"읽기 전용":roleText,"primary")),
+  newForm,activeSection,resolvedSection,memberPanel,!owner&&viewerId?expand("논의에서 나가기",formAction("discussionRevokeAction",route,[hidden("builderId",viewerId),discussionConfirm("이 논의의 기존·이후 기록을 더 이상 볼 수 없습니다. 내가 남긴 논의와 댓글은 팀 이력으로 남습니다.")],"참여 종료 확인",{secondary:true,returnToDashboard:true})):null);
 }
 
 function decisions(data,route) {
@@ -209,6 +279,7 @@ const FEEDBACK={new:"New",reviewing:"Reviewing",reflected:"Reflected",not_reflec
 const slugOk=v=>typeof v==="string"&&/^[a-z0-9가-힣][a-z0-9가-힣_-]{0,200}$/i.test(v);
 const decodeSlug=v=>{try{const decoded=decodeURIComponent(v);return slugOk(decoded)?decoded:null}catch{return null}};
 const communityReviewEnabled=false; // independent preview gate
+const discussionReviewEnabled=false; // isolated collaboration review only
 const socialLoginProviders=[]; // release build supplies explicitly verified providers
 const safeExternal=v=>{try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password?u.href:null}catch{return null}};
 function providerUrl(provider,value){const raw=safeExternal(value);if(!raw)return null;const u=new URL(raw);const host=u.hostname.toLowerCase();if(provider==="github"&&host==="github.com"&&/^\/[^/]+\/[^/]+(?:\/.*)?$/.test(u.pathname))return raw;if(provider==="notion"&&(host==="notion.so"||host.endsWith(".notion.so")||host==="notion.site"||host.endsWith(".notion.site")))return raw;if(provider==="figma"&&(host==="figma.com"||host==="www.figma.com"))return raw;return null;}
@@ -245,7 +316,7 @@ function navigationTarget(raw){
  if(pathname==="/login")return "/fast#login"+q;
  const p=pathname.match(/^\/projects\/([0-9a-f-]+)(?:\/(.*))?$/i);
  if(p&&id(p[1])){
-  const segment=p[2]||"", page={"":"project",workspace:"workspace","workspace/review":"review",decisions:"decisions",evidence:"evidence",feedback:"feedback","feedback/outcomes":"outcomes",integrations:"integrations"}[segment];
+  const segment=p[2]||"", page={"":"project",workspace:"workspace","workspace/review":"review",decisions:"decisions",evidence:"evidence",feedback:"feedback","feedback/outcomes":"outcomes",integrations:"integrations",discussion:"discussion"}[segment];
   if(page)return "/fast#"+page+"/"+p[1]+q;
  }
  const pub=pathname.match(/^\/p\/([^/]+)(\/feedback)?$/i);
@@ -263,12 +334,12 @@ function providerRedirect(raw,action){
 // Draft data lives only within this running tab. Never persist passwords or private
 // project text to browser storage. Scope forms to their route and immutable source ID.
 const formDrafts=new Map(),pendingRequests=new Map(),DRAFT_TTL=30*60*1000;
-const idempotentActions=new Set(["createProjectAction","createRoughNoteAction","submitExternalFeedbackAction","captureAndAssessAction","captureFromDashboardAction"]);
+const idempotentActions=new Set(["createProjectAction","createRoughNoteAction","submitExternalFeedbackAction","captureAndAssessAction","captureFromDashboardAction","discussionCreateAction","discussionCommentAction"]);
 let returnAfterLogin=null;
 function draftKey(form,action,route){
  if(["signInAction","signUpAction","signOutAction","verifyAuthEmailOtpAction","resendSignupOtpAction","requestPasswordRecoveryAction","completePasswordRecoveryAction","signInWithProviderAction"].includes(action))return null;
  const source=[...form.querySelectorAll('input[type="hidden"]')].map(e=>[e.name,e.value]);
- return JSON.stringify([route?.page||"dashboard",route?.projectId||"",route?.publicSlug||"",action,source]);
+ return JSON.stringify([route?.page||"dashboard",route?.projectId||"",route?.publicSlug||"",action,source,route?.page==="discussion"?route?.discussionViewer||"":null]);
 }
 function draftControls(form){return [...form.querySelectorAll("textarea,select,input:not([type=hidden]):not([type=password]):not([type=email]):not([type=file])")].filter(e=>e.name&&e.name!=="confirm"&&!e.disabled);}
 function readDraft(form){return Object.fromEntries(draftControls(form).map(e=>[e.name,e.type==="checkbox"?e.checked:e.value]));}
@@ -292,7 +363,7 @@ function requestReauthentication(){
  const route=parseRoute();if(route&&route.page!=="login"){returnAfterLogin=location.hash||"#dashboard";
   // A new identity may sign in. Only private project drafts have a reliable
   // owner-checked route boundary; discard global/public drafts on auth expiry.
-  for(const map of [formDrafts,pendingRequests])for(const key of map.keys()){const parts=JSON.parse(key);if(!parts[1])map.delete(key);}
+  for(const map of [formDrafts,pendingRequests])for(const key of map.keys()){const parts=JSON.parse(key);if(!parts[1]||parts[0]==="discussion")map.delete(key);}
  }
  location.assign("/fast#login");
 }
@@ -333,6 +404,7 @@ function formAction(action,route,children,labelText,extra={}){
      if(!failed&&operation&&pendingRequests.get(key)===operation)pendingRequests.delete(key);
      if(selected==="signOutAction"&&!failed){formDrafts.clear();pendingRequests.clear();returnAfterLogin=null;}
      if(!stillCurrent())return;
+     if(!failed&&extra.returnToDashboard===true){for(const map of [formDrafts,pendingRequests])for(const k of map.keys()){const parts=JSON.parse(k);if(parts[0]==="discussion"&&parts[1]===route?.projectId)map.delete(k);}target="/fast#dashboard";}
      if(selected==="signInAction"&&!failed&&returnAfterLogin&&target&&!target.startsWith("/fast#login")){target="/fast"+returnAfterLogin;returnAfterLogin=null;}
      if(data.redirect&&!target){message.replaceChildren(toast("안전하지 않은 이동 주소가 반환되었습니다."));return;}
      if(target){const u=new URL(target,location.origin);if(u.href===location.href){render();return;}location.assign(target);return;}
@@ -352,7 +424,7 @@ function workspace(data,r){
    node("section","editor-card",sectionHead("Capture","지금 프로젝트에서 무슨 일이 있었나요?","구현 중 발견, 사용자 반응, 고민, 방향 변경을 그대로 적으세요. 원문은 AI 처리 전에 먼저 보존됩니다.",badge("AI triage","ai")),
      formAction("captureAndAssessAction",r,[field("body","Capture","",{rows:7,max:10000,required:true,placeholder:"구현 과정에서 생긴 발견과 판단을 그대로 기록하세요."}),node("p","muted","단순 작업은 보관하고, 의미 있는 판단만 Review로 올립니다.")],"정리하기")),
    surface("Recent captures","최근 기록","",button(projectPage("review",r.projectId),"Review 열기",true),
-     captures.length?node("ul","compact-list",captures.map(c=>node("li","compact-item",node("p","note-body",c.body),node("div","row",meta(date(c.created_at)),badge(c.converted_to_change_card_at?"Decision 전환됨":"원문 보존됨")),publicUpdateDraft(data.project,c.body,"progress"),c.editable===true?expand("기록 수정 또는 보관",formAction("updatePersonalNoteAction",r,[hidden("noteId",c.id),field("body","기록 내용",c.body,{rows:4,max:10000,required:true})],"수정 저장"),confirmArchive("archivePersonalNoteAction",r,{noteId:c.id},"기록 보관","보관 후 다시 복원할 수 있습니다.")):null))):empty("아직 Capture가 없습니다.","지금 프로젝트에서 생긴 일을 기록해 보세요.")),
+     captures.length?node("ul","compact-list",captures.map(c=>{const item=node("li","compact-item",node("p","note-body",c.body),node("div","row",meta(date(c.created_at)),badge(c.converted_to_change_card_at?"Decision 전환됨":"원문 보존됨")),publicUpdateDraft(data.project,c.body,"progress"),c.editable===true?expand("기록 수정 또는 보관",formAction("updatePersonalNoteAction",r,[hidden("noteId",c.id),field("body","기록 내용",c.body,{rows:4,max:10000,required:true})],"수정 저장"),confirmArchive("archivePersonalNoteAction",r,{noteId:c.id},"기록 보관","보관 후 다시 복원할 수 있습니다.")):null);if(id(c.id))item.id="note-"+c.id;return item;})):empty("아직 Capture가 없습니다.","지금 프로젝트에서 생긴 일을 기록해 보세요.")),
    archived.length?surface("Archive","보관한 개인 기록","복원하면 최근 기록에 다시 표시됩니다.",badge(archived.length),node("ul","compact-list",archived.map(c=>node("li","compact-item",node("p","note-body",c.body),meta(date(c.archived_at)),miniForm("restorePersonalNoteAction",r,{noteId:c.id},"복원"))))):null,
    rowHead("Project context · optional","필요할 때만 맥락을 정리하세요","문제와 가설을 필수 단계로 만들지 않습니다. 필요할 때만 보완하세요."),
    node("div","workspace-grid",
@@ -530,7 +602,7 @@ function loginPage(r){
 
 let currentController;
 let sequence=0;
-const routeSegments={project:"",decisions:"/decisions",workspace:"/workspace",review:"/workspace/review",evidence:"/evidence",feedback:"/feedback",outcomes:"/feedback/outcomes",integrations:"/integrations"};
+const routeSegments={project:"",decisions:"/decisions",workspace:"/workspace",review:"/workspace/review",evidence:"/evidence",feedback:"/feedback",outcomes:"/feedback/outcomes",integrations:"/integrations",...(discussionReviewEnabled?{discussion:"/discussion"}:{})};
 function parseRoute(){
  const [raw,queryRaw]= (location.hash.slice(1)||"dashboard").split("?");
  const query=new URLSearchParams(queryRaw||"");
@@ -555,6 +627,7 @@ function replaceView(view,busy=false){
  });
 }
 function safeError(status,route) {
+  if(route?.page==="discussion"&&[403,404].includes(status))return statusView("논의에 접근할 수 없습니다.","초대를 수락했는지, 논의 참여가 종료된 것은 아닌지 확인해 주세요.",button("#dashboard","내 작업으로",true));
   const original=route?.projectId?projectHref(route.projectId)+(route.page==="decisions"?"/decisions":""):route?.page==="projects"?"/projects":"/dashboard";
   const actions=node("div","header-actions",button("#dashboard","Dashboard",true),button(original,"기존 화면 열기",true));
   if(status===403||status===404)return statusView("페이지를 열 수 없습니다.","접근 권한이 없거나 프로젝트를 찾을 수 없습니다.",actions);
@@ -583,12 +656,12 @@ async function render(){
     if(!data||typeof data!=="object"||Array.isArray(data))throw new Error("invalid");
     const project=route.projectId?data.project:null;
     if(route.projectId&&(!project||id(project.id)!==route.projectId)){replaceView(safeError(404,route));return;}
-    const renderer={dashboard,projects,project:overview,decisions,workspace,review,evidence,feedback,outcomes,integrations,public:publicProject,"public-feedback":publicFeedback}[route.page];
+    const renderer={dashboard,projects,project:overview,decisions,workspace,review,evidence,feedback,outcomes,integrations,discussion,public:publicProject,"public-feedback":publicFeedback}[route.page];
     if(route.publicSlug){if(!data.project||data.project.public_slug!==route.publicSlug){replaceView(safeError(404,route));return;}replaceView(renderer(data,route));}
     else if(route.page==="dashboard"&&data.needsBuilderSetup===true){replaceView(node("main","public-shell",node("section","public-card narrow stack",node("div","",node("p","eyebrow","Builder setup"),node("h1","","Builder 설정이 필요합니다."),node("p","muted","로그인 계정을 BuildMap의 User Profile과 Builder Profile에 연결합니다.")),miniForm("bootstrapAccountAction",{},{},"Builder 프로필 만들기",false))));}
-    else {const content=renderer(data,route);replaceView(shell(route,data.builderName,project,content));}
+    else {const content=renderer(data,route);replaceView(route.page==="discussion"&&data.discussion?.role!=="owner"?discussionMemberShell(data,content):shell(route,data.builderName,project,content));}
     document.title=(project?text(project.title):route.publicSlug?text(data.project.title):route.page==="projects"?"Projects":"Dashboard")+" · BuildMap";
-    const focus=id(route.query?.get("decision"));const target=focus?document.getElementById("decision-"+focus):null;if(target)target.scrollIntoView({block:"start"});else window.scrollTo(0,0);
+    const decisionFocus=id(route.query?.get("decision")),noteFocus=id(route.query?.get("note")),threadFocus=id(route.query?.get("thread"));const target=decisionFocus?document.getElementById("decision-"+decisionFocus):noteFocus?document.getElementById("note-"+noteFocus):threadFocus?document.getElementById("thread-"+threadFocus):null;if(target)target.scrollIntoView({block:"start"});else window.scrollTo(0,0);
   }catch(error){if(number===sequence&&error?.name!=="AbortError")replaceView(safeError(500,route));}
 }
 window.addEventListener("hashchange",render);

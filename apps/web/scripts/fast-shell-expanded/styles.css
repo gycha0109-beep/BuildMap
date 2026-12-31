@@ -403,3 +403,52 @@
 }
 
 #fast-shell .simple-workspace h1[tabindex="-1"]:focus{outline:none}
+
+/* Project-based topics, deliberately not a group-chat layout. */
+#fast-shell .discussion-page{gap:18px}
+#fast-shell .discussion-intro{align-items:flex-start}
+#fast-shell .discussion-intro .badge{flex-shrink:0}
+#fast-shell .discussion-section{padding-bottom:16px}
+#fast-shell .discussion-thread-list{display:grid}
+#fast-shell .discussion-thread{min-width:0;border-top:1px solid var(--line,#e5e7eb)}
+#fast-shell .discussion-thread:last-child{border-bottom:0}
+#fast-shell .discussion-thread-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:17px 2px;list-style:none;cursor:pointer}
+#fast-shell .discussion-thread-summary::-webkit-details-marker{display:none}
+#fast-shell .discussion-thread-summary:focus-visible{outline:2px solid var(--primary,#3157d5);outline-offset:3px;border-radius:8px}
+#fast-shell .discussion-thread-summary:hover h3{text-decoration:underline}
+#fast-shell .discussion-thread-title{display:grid;gap:5px;min-width:0}
+#fast-shell .discussion-thread-title h3{font-size:16px;line-height:1.45;letter-spacing:-.02em;margin:2px 0;overflow-wrap:anywhere}
+#fast-shell .discussion-thread-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#fast-shell .discussion-thread-meta{display:flex;align-items:center;justify-content:flex-end;gap:9px;font-size:12px;color:var(--muted,#657185);flex-wrap:wrap}
+#fast-shell .discussion-chevron{display:inline-block;font-size:21px;line-height:1;transition:transform .15s ease}
+#fast-shell .discussion-thread[open] .discussion-chevron{transform:rotate(90deg)}
+#fast-shell .discussion-thread-body{display:grid;gap:15px;padding:6px 2px 23px}
+#fast-shell .discussion-thread-body h4{font-size:14px;margin:0}
+#fast-shell .discussion-copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;margin:0;color:var(--text-strong,#243047)}
+#fast-shell .discussion-reference{background:#f6f8fd;border:1px solid var(--line,#dce3ee);border-radius:10px;padding:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#fast-shell .discussion-reference>strong{width:100%;font-size:12px;color:var(--muted,#657185)}
+#fast-shell .discussion-reference .button{white-space:normal;overflow-wrap:anywhere;text-align:left;max-width:100%}
+#fast-shell .discussion-divider{height:1px;background:var(--line,#e5e7eb)}
+#fast-shell .discussion-comments,#fast-shell .discussion-replies,#fast-shell .discussion-members{list-style:none;margin:0;padding:0;min-width:0}
+#fast-shell .discussion-comments{display:grid;gap:12px}
+#fast-shell .discussion-comment{border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:13px 15px;display:grid;gap:10px;min-width:0;background:#fff}
+#fast-shell .discussion-comment-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#fast-shell .discussion-comment-head strong{font-size:13px}
+#fast-shell .discussion-comment-head .muted{font-size:11px}
+#fast-shell .discussion-replies{border-left:2px solid #d8e3ff;padding-left:12px;display:grid;gap:10px}
+#fast-shell .discussion-members>li{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line,#e5e7eb);padding:12px 0;flex-wrap:wrap}
+#fast-shell .discussion-members>li:last-child{border-bottom:0}
+#fast-shell .discussion-members>li>details{min-width:0;max-width:100%;flex:0 1 360px}
+#fast-shell .discussion-inline-actions{display:flex;gap:8px;flex-wrap:wrap}
+#fast-shell .discussion-page textarea{width:100%;min-width:0;resize:vertical}
+#fast-shell .discussion-page .field{min-width:0}
+@media(max-width:700px){
+#fast-shell .discussion-thread-summary{grid-template-columns:minmax(0,1fr);gap:8px;padding:16px 0}
+#fast-shell .discussion-thread-meta{justify-content:flex-start}
+#fast-shell .discussion-chevron{margin-left:auto}
+#fast-shell .discussion-comment{padding:11px}
+#fast-shell .discussion-replies{padding-left:7px}
+#fast-shell .discussion-members>li{flex-direction:column}
+#fast-shell .discussion-members>li>details{flex-basis:auto;width:100%}
+#fast-shell .discussion-page .simple-tabs .project-tab{padding-inline:6px}
+}
