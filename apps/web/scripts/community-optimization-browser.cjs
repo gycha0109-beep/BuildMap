@@ -8,7 +8,7 @@ const mime={".html":"text/html;charset=utf-8",".js":"text/javascript;charset=utf
 function asset(name,folder,res){const file=path.resolve(folder,name);if(!file.startsWith(folder+path.sep)||!fs.existsSync(file))return res.writeHead(404).end();res.setHeader("Content-Type",mime[path.extname(file)]||"application/octet-stream");res.end(fs.readFileSync(file));}
 async function main(){
  const servers={};for(const [key,folder] of Object.entries(dirs)){const s=http.createServer((req,res)=>{const target=new URL(req.url,"http://localhost").pathname;asset(target==="/community"?"community.html":target==="/fast"?"fast.html":target==="/"?"index.html":target.slice(1),folder,res)});await new Promise(r=>s.listen(0,"127.0.0.1",r));servers[key]=s}
- const browser=await chromium.launch({headless:true,executablePath:process.env.QA_CHROME||"C:/Program Files/Google/Chrome/Application/chrome.exe"});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.QA_CHROME||undefined});
  try{
  const results=[];
  for(const [key,server] of Object.entries(servers))for(const width of [390,1440])for(const target of ["latest","notifications"])for(let pass=0;pass<3;pass++){
