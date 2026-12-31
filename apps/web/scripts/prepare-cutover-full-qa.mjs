@@ -1,4 +1,6 @@
 import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
+import { minify } from 'terser';
+import { transform } from 'lightningcss';
 const release=process.argv.includes("--release");
 const communityRelease=release&&process.argv.includes("--community-release");
 const discussionRelease=release&&process.argv.includes("--discussion-release");
@@ -12,6 +14,8 @@ const config=JSON.parse(fs.readFileSync(path.join(source,'wrangler.json'),'utf8'
 assert.equal(config.name,'buildmap-connected-preview');assert.equal(config.vars.BUILDMAP_APP_ORIGIN,'https://buildmap-connected-preview.gycha0109.workers.dev');
 fs.mkdirSync(assets,{recursive:true});for(const name of ['index.html','fast.html','__buildmap-static-home.css','__buildmap-fast.css','_headers'])fs.copyFileSync(path.join(source,'assets',name),path.join(assets,name));
 fs.copyFileSync("scripts/fast-shell-expanded/index.html",path.join(assets,"fast.html"));
+// The editable brand drawing is now retained under docs/branding, never published.
+fs.rmSync(path.join(assets,"__buildmap-brand-og-source.svg"),{force:true});
 for(const f of fs.readdirSync("public").filter(x=>x.startsWith("__buildmap-brand-")))fs.copyFileSync(path.join("public",f),path.join(assets,f));
 fs.copyFileSync(path.resolve('scripts/fast-shell-expanded/styles.css'),path.join(assets,'__buildmap-fast.css'));
 let js=fs.readFileSync('scripts/fast-shell-expanded/app.js','utf8').replace('const socialLoginProviders=[];',`const socialLoginProviders=${JSON.stringify(providers)};`);
@@ -60,12 +64,26 @@ if(mediaRelease){config.vars.BUILDMAP_COMMUNITY_MEDIA_ENABLED='1';}
 for(const page of ['fast.html','community.html','privacy.html','terms.html']){
  const p=path.join(assets,page);if(fs.existsSync(p))fs.writeFileSync(p,fs.readFileSync(p,'utf8').replaceAll('content="/__buildmap-brand-og.png"','content="'+config.vars.BUILDMAP_APP_ORIGIN+'/__buildmap-brand-og.png"'));
 }
+if(release){
+ // These are authored plain scripts, not modules; keep top-level names for existing inline diagnostic fixtures.
+ const compact=async source=>(await minify(source,{compress:{passes:1},mangle:{toplevel:false},format:{comments:false}})).code;
+ js=await compact(js);
+ if(communityRelease){
+  const file=path.join(assets,'__buildmap-community.js');
+  fs.writeFileSync(file,await compact(fs.readFileSync(file,'utf8')));
+ }
+ for(const name of ['__buildmap-static-home.css','__buildmap-fast.css',...(communityRelease?['__buildmap-community.css']:[])]){
+  const file=path.join(assets,name);
+  fs.writeFileSync(file,transform({filename:name,code:fs.readFileSync(file),minify:true}).code);
+ }
+}
 if(communityRelease){
  const crypto=await import('node:crypto');
  const communityPath=path.join(assets,'community.html');
  const communityJs=fs.readFileSync(path.join(assets,'__buildmap-community.js'));
  const fingerprint=crypto.createHash('sha256').update(communityJs).digest('hex').slice(0,12);
  const file='__buildmap-community-'+fingerprint+'.js';
+ for(const name of fs.readdirSync(assets))if(/^__buildmap-community-[a-f0-9]{12}\.js$/.test(name)&&name!==file)fs.unlinkSync(path.join(assets,name));
  fs.writeFileSync(path.join(assets,file),communityJs);
  fs.writeFileSync(communityPath,fs.readFileSync(communityPath,'utf8').replace('/__buildmap-community.js','/'+file));
 }
