@@ -9,6 +9,7 @@ const out=path.resolve('.cloudflare/cutover-full-qa');const assets=path.join(out
 const config=JSON.parse(fs.readFileSync(path.join(source,'wrangler.json'),'utf8'));
 assert.equal(config.name,'buildmap-connected-preview');assert.equal(config.vars.BUILDMAP_APP_ORIGIN,'https://buildmap-connected-preview.gycha0109.workers.dev');
 fs.mkdirSync(assets,{recursive:true});for(const name of ['index.html','fast.html','__buildmap-static-home.css','__buildmap-fast.css','_headers'])fs.copyFileSync(path.join(source,'assets',name),path.join(assets,name));
+for(const f of fs.readdirSync("public").filter(x=>x.startsWith("__buildmap-brand-")))fs.copyFileSync(path.join("public",f),path.join(assets,f));
 fs.copyFileSync(path.resolve('scripts/fast-shell-expanded/styles.css'),path.join(assets,'__buildmap-fast.css'));
 let js=fs.readFileSync('scripts/fast-shell-expanded/app.js','utf8').replace('const socialLoginProviders=[];',`const socialLoginProviders=${JSON.stringify(providers)};`);
 const old='function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));}';if(!release&&!communityReview)assert.ok(js.includes(old));

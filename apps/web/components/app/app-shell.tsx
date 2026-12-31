@@ -18,7 +18,7 @@ export function AppShell({
     <div className="app-shell">
       <aside className="sidebar">
         <Link className="brand" href="/dashboard">
-          <span className="brand-mark">BM</span>
+          <span className="brand-mark" aria-hidden="true"></span>
           BuildMap
         </Link>
 

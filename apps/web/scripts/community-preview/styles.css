@@ -17,3 +17,6 @@ h1[tabindex="-1"]:focus{outline:none}.composer-detail>summary{list-style:none;cu
 [hidden]{display:none!important}
 /* Personal activity, discovery and read-later */
 .notification-badge{background:#d93050;color:white;font-size:10px;line-height:1;padding:3px 5px;border-radius:10px;margin-left:auto}.notification-card.unread{border-left:3px solid #2556f5;background:#f6f8ff}.save-action[aria-pressed=true]{color:#2556f5;font-weight:700}.tags .pill{overflow-wrap:anywhere}.tech-editor{padding-top:8px}.tech-editor summary{cursor:pointer;font-weight:600}.notification-card .row{align-items:center}@media(max-width:680px){.bottom-nav a{position:relative;font-size:10px}.bottom-nav .notification-badge{position:absolute;top:2px;right:3px;margin:0}.social-actions{gap:5px}.notification-card{gap:8px}}
+
+/* Approved B interlocking slabs identity; layout and product colors unchanged. */
+.brand-mark{background:#758064 url("/__buildmap-brand-icon.svg") center/100% 100% no-repeat!important;color:transparent!important;box-shadow:none!important;flex-shrink:0}

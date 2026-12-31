@@ -119,7 +119,7 @@ export default async function PublicFeedbackPage({
       <div className={styles.frame}>
         <header className={styles.topbar}>
           <Link className={styles.brand} href={`/p/${publicSlug}`}>
-            <span className="brand-mark">BM</span>
+            <span className="brand-mark" aria-hidden="true"></span>
             {project.data.title}
           </Link>
           <span className={styles.scoutLabel}>External Feedback · Scout view</span>

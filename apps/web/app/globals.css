@@ -1210,3 +1210,6 @@ h3 {
     margin-bottom: 30px;
   }
 }
+
+/* Approved B interlocking slabs identity; layout and product colors unchanged. */
+.brand-mark{background:#758064 url("/__buildmap-brand-icon.svg") center/100% 100% no-repeat!important;color:transparent!important;box-shadow:none!important;flex-shrink:0}

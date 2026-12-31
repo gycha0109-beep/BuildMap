@@ -54,7 +54,7 @@ function shell(route,builderName,project,content) {
     navLink("⌂","내 작업",routeHref("dashboard"),route.page==="dashboard"),
     navLink("▤","전체 프로젝트",routeHref("projects"),route.page==="projects"),communityReviewEnabled?navLink("◎","커뮤니티","/community",false):null);
   globals.setAttribute("aria-label","Global navigation");
-  const sidebar=node("aside","sidebar",link("brand",routeHref("dashboard"),node("span","brand-mark","BM"),"BuildMap"),
+  const sidebar=node("aside","sidebar",link("brand",routeHref("dashboard"),node("span","brand-mark",""),"BuildMap"),
     projectId&&node("div","sidebar-project-name",project.title),
     node("div","sidebar-scroll",globals),
     node("div","sidebar-footer",node("div","builder-chip",node("span","builder-avatar",Array.from(name)[0]?.toUpperCase()||"B"),node("div","builder-copy",node("strong","",name),node("small","","개인 작업공간"))),
@@ -199,7 +199,7 @@ function discussionDiscovery(data){
 function discussionMemberShell(data,content){
  // Never emit links to owner-only project routes for a discussion member or invitee.
  const name=text(data.builderName)||"참여자";
- return node("div","app-shell",node("aside","sidebar",link("brand","#dashboard",node("span","brand-mark","BM"),"BuildMap"),node("nav","nav-group",navLink("⌂","내 작업","#dashboard"),navLink("▤","전체 프로젝트","#projects")),node("div","sidebar-footer",node("div","builder-chip",node("span","builder-avatar",Array.from(name)[0]||"B"),node("div","builder-copy",node("strong","",name),node("small","","논의 참여자"))),miniForm("signOutAction",{},{},"로그아웃",true))),node("main","app-main",node("div","app-content",content)));
+ return node("div","app-shell",node("aside","sidebar",link("brand","#dashboard",node("span","brand-mark",""),"BuildMap"),node("nav","nav-group",navLink("⌂","내 작업","#dashboard"),navLink("▤","전체 프로젝트","#projects")),node("div","sidebar-footer",node("div","builder-chip",node("span","builder-avatar",Array.from(name)[0]||"B"),node("div","builder-copy",node("strong","",name),node("small","","논의 참여자"))),miniForm("signOutAction",{},{},"로그아웃",true))),node("main","app-main",node("div","app-content",content)));
 }
 function discussion(data,route){
  const d=data.discussion&&typeof data.discussion==="object"?data.discussion:null;
@@ -560,7 +560,7 @@ function integrations(data,r){
 const scout=(cls,...children)=>node("div","fast-scout-"+cls,...children);
 const publicCard=(kicker,title,...children)=>scout("sideCard",scout("sectionHead",node("div","",node("p","section-kicker",kicker),node("h2","",title))),children);
 function publicFrame(project,feedbackMode,body){
- return node("main","fast-scout-shell",scout("frame",scout("topbar",link("fast-scout-brand",feedbackMode?publicHash("public",project.public_slug):"/",node("span","brand-mark","BM"),"BuildMap"),node("span","fast-scout-scoutLabel",feedbackMode?"External Feedback · Scout view":"Public Project Map · Scout view")),
+ return node("main","fast-scout-shell",scout("frame",scout("topbar",link("fast-scout-brand",feedbackMode?publicHash("public",project.public_slug):"/",node("span","brand-mark",""),"BuildMap"),node("span","fast-scout-scoutLabel",feedbackMode?"External Feedback · Scout view":"Public Project Map · Scout view")),
     scout("projectHeader",scout("projectMeta",badge(label(lifecycleLabels,project.lifecycle_status)||"Public","primary"),node("span","",project.builder_display_name),project.last_activity_at&&node("span","","마지막 변화 "+date(project.last_activity_at))),
     node("h1","",feedbackMode?"Builder가 외부 관점을 요청한 질문":project.title),node("p","fast-scout-projectLead",feedbackMode?project.title+"에 대한 피드백은 Builder의 내부 검토로 전달됩니다.":project.one_line_description)),body,
     node("footer","fast-scout-footer","BuildMap · Builder가 선택해 공개한 기록입니다.",project.builder_bio&&node("span","",project.builder_bio),node("span","","피드백은 작성자가 공개 선택할 수 있습니다. 개인정보와 비밀정보는 입력하지 마세요. 계정 관련 문의는 로그인 후 Dashboard에서 제출할 수 있습니다."))));
@@ -594,7 +594,7 @@ function socialLoginForm(r,safeNext){
 }
 function loginPage(r){
  const message=r.query?.get("message"),next=r.query?.get("next"),nextMatch=typeof next==="string"?next.match(/^\/p\/([^/]+)(\/feedback)?$/i):null,safeSlug=nextMatch?decodeSlug(nextMatch[1]):null,safeNext=safeSlug?"/p/"+encodeURIComponent(safeSlug)+(nextMatch[2]||""):"",scoutFlow=Boolean(safeNext);
- return node("main","public-shell",node("section","public-card narrow",link("public-brand","/",node("span","brand-mark","BM"),"BuildMap"),node("div","auth-title",node("p","eyebrow",scoutFlow?"Scout account":"Builder account"),node("h1","",scoutFlow?"피드백을 남기기 위해 로그인":"다시 판단 흐름으로 돌아가기"),node("p","",scoutFlow?"External Feedback은 로그인 사용자만 작성할 수 있으며 제출 내용은 먼저 Builder 내부 검토로 들어갑니다.":"로그인하거나 새 Builder 계정을 만드세요.")),loginStatus(r),returnAfterLogin?toast("로그인하면 이전 화면으로 돌아갑니다.","success"):null,
+ return node("main","public-shell",node("section","public-card narrow",link("public-brand","/",node("span","brand-mark",""),"BuildMap"),node("div","auth-title",node("p","eyebrow",scoutFlow?"Scout account":"Builder account"),node("h1","",scoutFlow?"피드백을 남기기 위해 로그인":"다시 판단 흐름으로 돌아가기"),node("p","",scoutFlow?"External Feedback은 로그인 사용자만 작성할 수 있으며 제출 내용은 먼저 Builder 내부 검토로 들어갑니다.":"로그인하거나 새 Builder 계정을 만드세요.")),loginStatus(r),returnAfterLogin?toast("로그인하면 이전 화면으로 돌아갑니다.","success"):null,
    message==="password-recovery"?formAction("completePasswordRecoveryAction",r,[field("password","새 비밀번호","",{type:"password",min:8,max:128,required:true,autocomplete:"new-password"}),field("confirmPassword","새 비밀번호 확인","",{type:"password",min:8,max:128,required:true,autocomplete:"new-password"})],"비밀번호 변경"):
    message==="check-email"||message==="recovery-requested"?node("div","stack",node("p","muted",message==="check-email"?"이메일에 받은 8자리 인증번호를 입력하세요.":"이메일에 받은 복구 인증번호를 입력하세요."),formAction("verifyAuthEmailOtpAction",r,[hidden("purpose",message==="check-email"?"signup":"recovery"),field("email","이메일","",{type:"email",required:true,autocomplete:"email"}),field("token","8자리 인증번호","",{max:8,min:8,required:true,autocomplete:"one-time-code"})],"인증하기"),message==="check-email"?expand("인증 메일 다시 보내기",formAction("resendSignupOtpAction",r,[field("email","이메일","",{type:"email",required:true,autocomplete:"email"})],"다시 보내기")):null,button("#login","로그인 화면으로",true)):
    node("div","stack",socialLoginForm(r,safeNext),formAction("signInAction",r,[safeNext&&hidden("next",safeNext),field("email","이메일","",{type:"email",required:true,autocomplete:"email"}),field("password","비밀번호","",{type:"password",min:8,required:true,autocomplete:"current-password"}),checkbox("acceptUseNotice","회원가입 시 개인정보 처리 및 서비스 이용 안내를 확인했습니다."),node("div","row",link("muted","/privacy.html","개인정보 처리 안내"),link("muted","/terms.html","서비스 이용 안내")),node("div","row",submit("로그인",false,"signInAction"),submit("회원가입",true,"signUpAction"))],null),expand("비밀번호를 잊으셨나요?",formAction("requestPasswordRecoveryAction",r,[field("email","이메일","",{type:"email",required:true,autocomplete:"email"})],"복구 메일 요청"))),node("p","muted","공개한 기록은 외부에서 볼 수 있습니다. 개인정보나 비밀정보는 입력하지 마세요. 계정·개인정보 문의는 로그인 후 Dashboard에서 제출할 수 있습니다.")));
@@ -615,7 +615,7 @@ function parseRoute(){
  return null;
 }
 function statusView(message,detail,action){
-  return node("main","public-shell",node("section","public-card narrow stack",link("public-brand","#dashboard",node("span","brand-mark","BM"),"BuildMap"),node("h1","",message),node("p","muted",detail),action));
+  return node("main","public-shell",node("section","public-card narrow stack",link("public-brand","#dashboard",node("span","brand-mark",""),"BuildMap"),node("h1","",message),node("p","muted",detail),action));
 }
 function replaceView(view,busy=false){
  root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));

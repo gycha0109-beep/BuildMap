@@ -160,7 +160,7 @@ export default async function PublicProjectMapPage({
       <div className={styles.frame}>
         <header className={styles.topbar}>
           <Link className={styles.brand} href="/">
-            <span className="brand-mark">BM</span>
+            <span className="brand-mark" aria-hidden="true"></span>
             BuildMap
           </Link>
           <span className={styles.scoutLabel}>Public Project Map · Scout view</span>

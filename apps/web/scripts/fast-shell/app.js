@@ -64,7 +64,7 @@ function shell(route,builderName,project,content) {
       navLink("✓","Decisions",routeHref("decisions",projectId),route.page==="decisions"));
     current.setAttribute("aria-label","Project navigation");
   }
-  const sidebar=node("aside","sidebar",link("brand",routeHref("dashboard"),node("span","brand-mark","BM"),"BuildMap"),
+  const sidebar=node("aside","sidebar",link("brand",routeHref("dashboard"),node("span","brand-mark",""),"BuildMap"),
     projectId&&node("div","sidebar-project-name",project.title),
     node("div","sidebar-scroll",globals,current),
     node("div","sidebar-footer",node("div","builder-chip",node("span","builder-avatar",Array.from(name)[0]?.toUpperCase()||"B"),node("div","builder-copy",node("strong","",name),node("small","","Builder"))),
@@ -185,7 +185,7 @@ function parseRoute(){
   return match&&id(match[2])?{page:match[1].toLowerCase(),projectId:match[2]}:null;
 }
 function statusView(message,detail,action){
-  return node("main","public-shell",node("section","public-card narrow stack",link("public-brand","#dashboard",node("span","brand-mark","BM"),"BuildMap"),node("h1","",message),node("p","muted",detail),action));
+  return node("main","public-shell",node("section","public-card narrow stack",link("public-brand","#dashboard",node("span","brand-mark",""),"BuildMap"),node("h1","",message),node("p","muted",detail),action));
 }
 function replaceView(view,busy=false){root.replaceChildren(view);root.setAttribute("aria-busy",String(busy));}
 function safeError(status,route) {

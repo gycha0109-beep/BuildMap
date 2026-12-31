@@ -15,7 +15,7 @@ export default{async fetch(req,env){
  if(role==="owner"&&["/api/__migration-read/project/","/api/__migration-read/workspace/","/api/__migration-read/decisions/"].some(k=>p===k+pid))return result(S.core);
  if(p.startsWith("/api/"))return result({error:"NOT_FOUND"},404);
  if(p==="/")return new Response(null,{status:303,headers:{...h,Location:"/review/owner"}});
- if(!["/fast","/dashboard","/projects","/fast.html","/discussion-review.html"].includes(p)&&!/^\/__buildmap-[a-z0-9.-]+\.(?:js|css)$/.test(p))return result({error:"NOT_FOUND"},404);
+ if(!["/fast","/dashboard","/projects","/fast.html","/discussion-review.html"].includes(p)&&!/^\/__buildmap-[a-z0-9.-]+\.(?:js|css|svg|png)$/.test(p))return result({error:"NOT_FOUND"},404);
  const target=new URL(req.url);if(["/fast","/dashboard","/projects"].includes(p))target.pathname="/fast.html";
  const asset=await env.ASSETS.fetch(new Request(target,req));const r=new Response(asset.body,asset);for(const [k,v] of Object.entries(h))r.headers.set(k,v);return r;
 }};

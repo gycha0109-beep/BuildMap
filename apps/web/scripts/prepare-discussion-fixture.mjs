@@ -13,4 +13,5 @@ fs.copyFileSync("scripts/fast-shell-expanded/index.html",path.join(out,"fast.htm
 fs.copyFileSync("app/globals.css",path.join(out,"__buildmap-static-home.css"));
 fs.copyFileSync("scripts/fast-shell-expanded/styles.css",path.join(out,"__buildmap-fast.css"));
 fs.appendFileSync(path.join(out,"__buildmap-fast.css"),"\n.simple-review-notice{padding:10px 12px;background:#fff5d8;color:#725107;border-radius:8px;font-size:12px}\n");
+for(const f of fs.readdirSync("public").filter(x=>x.startsWith("__buildmap-brand-")))fs.copyFileSync(path.join("public",f),path.join(out,f));
 console.log("Isolated discussion UI prepared; no live API or database included.");

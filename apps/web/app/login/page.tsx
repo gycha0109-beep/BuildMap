@@ -36,7 +36,7 @@ export default async function LoginPage({
     <main className="public-shell">
       <section className="public-card narrow">
         <Link className="public-brand" href="/">
-          <span className="brand-mark">BM</span>
+          <span className="brand-mark" aria-hidden="true"></span>
           BuildMap
         </Link>
 
